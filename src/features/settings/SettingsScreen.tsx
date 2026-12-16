@@ -576,7 +576,7 @@ export function SettingsScreen() {
         <SettingRow title="Terms" onClick={() => setDoc("terms")}>
           <span className="chip">Read</span>
         </SettingRow>
-        <SettingRow title="Version" hint="Pip 1.0.0 (100% local)" />
+        <SettingRow title="Version" hint="Pip 2.0.0 (100% local)" />
         <SettingRow title="Check for updates" hint="Download & install updates inside Pip" onClick={() => setUpdaterOpen(true)}>
           <span className="chip">Check</span>
         </SettingRow>

@@ -126,8 +126,22 @@ test.describe("Pip E2E, Security, Network & Accessibility Audit", () => {
       await page.goto(r.path);
       await page.getByRole("navigation", { name: "Main" }).waitFor({ state: "visible" });
       await page.getByRole("heading", { level: 1 }).waitFor({ state: "visible" });
-      const axe = await new AxeBuilder({ page }).disableRules(["color-contrast"]).analyze();
+      const axe = await new AxeBuilder({ page }).analyze();
       expect(axe.violations, `Axe violations on ${r.path}`).toEqual([]);
+    }
+
+    for (const theme of ["sunny", "mint", "blush", "sky", "midnight"] as const) {
+      for (const mode of ["light", "dark"] as const) {
+        await page.evaluate(
+          ([t, m]) => {
+            document.documentElement.dataset.theme = t;
+            document.documentElement.dataset.mode = m;
+          },
+          [theme, mode] as const,
+        );
+        const axe = await new AxeBuilder({ page }).analyze();
+        expect(axe.violations, `Axe contrast violations on ${theme}/${mode}`).toEqual([]);
+      }
     }
 
     for (const width of [320, 390, 430]) {

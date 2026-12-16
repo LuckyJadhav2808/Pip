@@ -31,7 +31,7 @@ type NativeAppUpdater = {
 
 const AppUpdater = registerPlugin<NativeAppUpdater>("AppUpdater");
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "2.0.0";
 
 export function compareVersions(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((x) => parseInt(x.replace(/\D.*$/, ""), 10) || 0);
