@@ -31,7 +31,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
   android-beta:
-    if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
