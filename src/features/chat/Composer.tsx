@@ -285,6 +285,8 @@ export function Composer({
 
   return (
     <div
+      role="region"
+      aria-label="Composer"
       className="fixed left-1/2 z-30 w-[min(100%,560px)] -translate-x-1/2 px-3"
       style={{ bottom: "calc(92px + var(--safe-b))" }}
     >
@@ -442,7 +444,7 @@ export function Composer({
             }
           }}
           placeholder={listMode ? "One item per line…" : "Write anything… (/ for commands)"}
-          aria-label="Write a note"
+          aria-label="Message"
           className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] outline-none placeholder:text-ink2"
         />
 

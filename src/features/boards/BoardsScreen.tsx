@@ -44,7 +44,7 @@ export function BoardsScreen() {
                 <Link to={`/boards/${b.id}`} className={cn("relative flex min-h-48 flex-col justify-between overflow-hidden p-4", `c-${b.color}`)} style={{ borderRadius: "28px 28px 28px 28px", boxShadow: "var(--shadow)", clipPath: "polygon(0 0, calc(100% - 44px) 0, 100% 44px, 100% 100%, 0 100%)" }}>
                   <div>
                     <h2 className="h2 line-clamp-2">{b.name}</h2>
-                    <p className="text-sm font-bold opacity-70">{s.done}/{s.n} done</p>
+                    <p className="text-sm font-bold opacity-85">{s.done}/{s.n} done</p>
                   </div>
                   <div className="flex items-end justify-between">
                     <span className="numeral">{s.n}</span>

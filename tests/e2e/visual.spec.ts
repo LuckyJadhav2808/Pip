@@ -7,7 +7,7 @@ test.describe("Visual Contract, Adaptive Quality & Motion", () => {
     await page.getByRole("button", { name: "Let's go" }).click();
     await page.getByLabel("Nickname").fill("PipTester");
     await page.getByRole("button", { name: "Continue" }).click();
-    for (const title of ["Gentle reminders", "Photos & camera", "Voice notes", "App lock"]) {
+    for (const title of ["Gentle reminders", "Photos & camera", "App lock"]) {
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await page.getByRole("button", { name: "Skip" }).click();
     }

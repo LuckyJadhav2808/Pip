@@ -141,11 +141,11 @@ export function ProfileSecurityScreen() {
           {profiles.map((p) => {
             const active = p.id === profileId;
             return (
-              <div key={p.id} className="flex items-center gap-3 rounded-[20px] p-3" style={{ background: active ? "var(--butter)" : "var(--cream)" }}>
+              <div key={p.id} className={`flex items-center gap-3 rounded-[20px] p-3 ${active ? "c-butter" : "bg-[var(--cream)] text-[var(--ink)]"}`}>
                 <Pip color={active ? settings.pipColor : p.pipColor} accessory={active ? settings.pipAccessory : p.pipAccessory} mood="happy" size={44} animate={false} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-extrabold">{p.name}</p>
-                  <p className="caption">{active ? "Active profile" : "Tap to switch"}</p>
+                  <p className={active ? "text-xs font-bold opacity-85" : "caption"}>{active ? "Active profile" : "Tap to switch"}</p>
                 </div>
                 {!active && (
                   <Button small variant="soft" arrow={false} onClick={() => void switchProfile(p.id)}>
@@ -153,7 +153,7 @@ export function ProfileSecurityScreen() {
                   </Button>
                 )}
                 <button
-                  className="chip"
+                  className="chip !bg-[var(--paper)] !text-[var(--ink)]"
                   aria-label={`Rename ${p.name}`}
                   onClick={() => {
                     setRenameId(p.id);

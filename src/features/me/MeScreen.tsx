@@ -98,7 +98,7 @@ export function MeScreen() {
 
       <section className="mt-5">
         <h2 className="h2 mb-2 flex items-center gap-2"><Award size={20} />Achievements</h2>
-        <div className="flex flex-wrap gap-2">{badges.map((b) => <span key={b.t} className={cn("chip", b.ok ? `c-${b.c}` : "opacity-50")}>{b.ok ? "★" : "🔒"} {b.t}</span>)}</div>
+        <div className="flex flex-wrap gap-2">{badges.map((b) => <span key={b.t} className={cn("chip", b.ok ? `c-${b.c}` : "c-none text-ink2")}>{b.ok ? "★" : "🔒"} {b.t}</span>)}</div>
       </section>
 
       <section className="mt-5 grid grid-cols-2 gap-3">

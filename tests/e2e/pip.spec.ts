@@ -15,8 +15,8 @@ async function completeOnboarding(page: import("@playwright/test").Page, navigat
   // Profile step
   await page.getByLabel("Nickname").fill("Alex");
   await page.getByRole("button", { name: "Continue" }).click();
-  // 4 permission cards (wait for each card heading so AnimatePresence mode="wait" doesn't double-click exiting Skip)
-  for (const title of ["Gentle reminders", "Photos & camera", "Voice notes", "App lock"]) {
+  // 3 permission cards (wait for each card heading so AnimatePresence mode="wait" doesn't double-click exiting Skip)
+  for (const title of ["Gentle reminders", "Photos & camera", "App lock"]) {
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await page.getByRole("button", { name: "Skip" }).click();
   }
@@ -126,6 +126,7 @@ test.describe("Pip E2E, Security, Network & Accessibility Audit", () => {
       await page.goto(r.path);
       await page.getByRole("navigation", { name: "Main" }).waitFor({ state: "visible" });
       await page.getByRole("heading", { level: 1 }).waitFor({ state: "visible" });
+      await page.waitForTimeout(400);
       const axe = await new AxeBuilder({ page }).analyze();
       expect(axe.violations, `Axe violations on ${r.path}`).toEqual([]);
     }
