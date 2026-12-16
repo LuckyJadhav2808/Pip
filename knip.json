@@ -1,13 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
+  "vite": false,
   "entry": ["src/main.tsx", "src/ai/aiWorker.ts", "tests/**/*.ts"],
   "project": ["src/**/*.{ts,tsx}"],
-  "ignore": ["src/design/**"],
   "ignoreDependencies": [
-    "@capacitor/android",
-    "@capacitor/ios",
-    "@capacitor/cli",
-    "@fontsource-variable/*",
+    "@testing-library/dom",
+    "@testing-library/jest-dom",
+    "@testing-library/react",
     "tailwindcss"
   ]
 }
