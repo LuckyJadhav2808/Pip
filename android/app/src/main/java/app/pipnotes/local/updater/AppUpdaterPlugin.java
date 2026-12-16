@@ -3,6 +3,8 @@ package app.pipnotes.local.updater;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -60,9 +62,16 @@ public class AppUpdaterPlugin extends Plugin {
                 PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
                 String currentVersion = info.versionName != null ? info.versionName : "1.0.0";
 
-                JSObject result = fetchManifest(manifestUrl, currentVersion);
+                // Prefer direct GitHub Releases API (0 redirects, ~300ms) for default checks;
+                // fall back to manifestUrl (2 redirects) if API is rate-limited or a custom URL was passed.
+                boolean isDefault = DEFAULT_MANIFEST_URL.equals(manifestUrl);
+                JSObject result = isDefault
+                    ? fetchGitHubReleaseFast(currentVersion)
+                    : fetchManifest(manifestUrl, currentVersion);
                 if (result == null) {
-                    result = fetchGitHubReleaseFallback(currentVersion);
+                    result = isDefault
+                        ? fetchManifest(manifestUrl, currentVersion)
+                        : fetchGitHubReleaseFast(currentVersion);
                 }
                 if (result == null) {
                     JSObject none = new JSObject();
@@ -161,9 +170,19 @@ public class AppUpdaterPlugin extends Plugin {
                     }
                 }
 
-                if (ctx.getPackageManager().getPackageArchiveInfo(outFile.getAbsolutePath(), 0) == null) {
+                PackageManager pm = ctx.getPackageManager();
+                int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES;
+                PackageInfo archiveInfo = pm.getPackageArchiveInfo(outFile.getAbsolutePath(), flags);
+                if (archiveInfo == null) {
                     outFile.delete();
                     call.reject("Downloaded APK package appears invalid or corrupted.");
+                    return;
+                }
+                if (!hasMatchingSignature(pm, ctx.getPackageName(), archiveInfo)) {
+                    outFile.delete();
+                    call.reject("Signing key differs from your installed build. Export a backup in Settings → Backup and data, uninstall Pip, and install the new APK once — future updates will install in-place.");
                     return;
                 }
 
@@ -188,7 +207,7 @@ public class AppUpdaterPlugin extends Plugin {
     private JSObject fetchManifest(String manifestUrl, String currentVersion) {
         HttpURLConnection conn = null;
         try {
-            conn = openFollowingRedirects(manifestUrl);
+            conn = openFollowingRedirects(manifestUrl, 8000, 10000);
             if (conn.getResponseCode() != 200) return null;
             String body = readStream(conn.getInputStream());
             JSONObject json = new JSONObject(body);
@@ -211,10 +230,10 @@ public class AppUpdaterPlugin extends Plugin {
         }
     }
 
-    private JSObject fetchGitHubReleaseFallback(String currentVersion) {
+    private JSObject fetchGitHubReleaseFast(String currentVersion) {
         HttpURLConnection conn = null;
         try {
-            conn = openFollowingRedirects(RELEASES_API_URL);
+            conn = openFollowingRedirects(RELEASES_API_URL, 8000, 10000);
             conn.setRequestProperty("Accept", "application/vnd.github+json");
             if (conn.getResponseCode() != 200) return null;
             String body = readStream(conn.getInputStream());
@@ -222,25 +241,38 @@ public class AppUpdaterPlugin extends Plugin {
             String latest = rel.optString("tag_name", "").replaceFirst("^v", "");
             JSONArray assets = rel.optJSONArray("assets");
             String apkUrl = "";
+            String updateJsonUrl = "";
             if (assets != null) {
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject a = assets.getJSONObject(i);
                     String name = a.optString("name", "");
                     if (name.endsWith(".apk")) {
                         apkUrl = a.optString("browser_download_url", "");
-                        break;
+                    } else if ("update.json".equals(name)) {
+                        updateJsonUrl = a.optString("browser_download_url", "");
                     }
                 }
             }
             if (latest.isEmpty() || apkUrl.isEmpty()) return null;
 
+            boolean hasUpdate = compareSemver(latest, currentVersion) > 0;
+            String sha256 = "";
+            String notes = rel.optString("body", "New release available.");
+            if (hasUpdate && !updateJsonUrl.isEmpty()) {
+                JSObject m = fetchManifest(updateJsonUrl, currentVersion);
+                if (m != null) {
+                    sha256 = m.optString("sha256", "");
+                    if (m.has("releaseNotes")) notes = m.optString("releaseNotes", notes);
+                }
+            }
+
             JSObject res = new JSObject();
-            res.put("updateAvailable", compareSemver(latest, currentVersion) > 0);
+            res.put("updateAvailable", hasUpdate);
             res.put("currentVersion", currentVersion);
             res.put("latestVersion", latest);
-            res.put("releaseNotes", rel.optString("body", "New release available."));
+            res.put("releaseNotes", notes);
             res.put("apkUrl", apkUrl);
-            res.put("sha256", "");
+            res.put("sha256", sha256);
             return res;
         } catch (Exception ignored) {
             return null;
@@ -250,12 +282,16 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     private HttpURLConnection openFollowingRedirects(String urlStr) throws Exception {
+        return openFollowingRedirects(urlStr, 15000, 30000);
+    }
+
+    private HttpURLConnection openFollowingRedirects(String urlStr, int connectTimeoutMs, int readTimeoutMs) throws Exception {
         String current = urlStr;
         for (int i = 0; i < 5; i++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("User-Agent", "PipNotes-Android-Updater");
             conn.setRequestProperty("Accept-Encoding", "identity");
             int code = conn.getResponseCode();
@@ -294,6 +330,38 @@ public class AppUpdaterPlugin extends Plugin {
         StringBuilder hex = new StringBuilder();
         for (byte b : digest) hex.append(String.format("%02x", b));
         return hex.toString();
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean hasMatchingSignature(PackageManager pm, String packageName, PackageInfo archiveInfo) {
+        try {
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+            PackageInfo installed = pm.getPackageInfo(packageName, flags);
+            Signature[] installedSigs = extractSignatures(installed);
+            Signature[] archiveSigs = extractSignatures(archiveInfo);
+            if (installedSigs.length == 0 || archiveSigs.length == 0) return true;
+            for (Signature is : installedSigs) {
+                for (Signature as : archiveSigs) {
+                    if (java.util.Arrays.equals(is.toByteArray(), as.toByteArray())) return true;
+                }
+            }
+            return false;
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private Signature[] extractSignatures(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.signingInfo != null) {
+            Signature[] s = info.signingInfo.hasMultipleSigners()
+                ? info.signingInfo.getApkContentsSigners()
+                : info.signingInfo.getSigningCertificateHistory();
+            if (s != null) return s;
+        }
+        return info.signatures != null ? info.signatures : new Signature[0];
     }
 
     static int compareSemver(String a, String b) {
