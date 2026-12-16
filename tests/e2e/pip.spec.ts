@@ -21,11 +21,9 @@ async function completeOnboarding(page: import("@playwright/test").Page, navigat
   }
   // Smart step
   await page.getByRole("button", { name: "Start chatting" }).click();
-  // Dismiss coach tour if shown
+  // Dismiss coach tour if shown (wait briefly so animation/mount doesn't race)
   const skipTour = page.getByRole("button", { name: "Skip" });
-  if (await skipTour.isVisible().catch(() => false)) {
-    await skipTour.click();
-  }
+  await skipTour.click({ timeout: 2500 }).catch(() => {});
   if (navigateHome) {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Alex");
   } else {
@@ -78,8 +76,7 @@ test.describe("Pip E2E, Security, Network & Accessibility Audit", () => {
     // Complete onboarding for the new isolated profile
     await completeOnboarding(page, false);
     await page.getByRole("link", { name: "Chat" }).click();
-    const skipTour2 = page.getByRole("button", { name: "Skip" });
-    if (await skipTour2.isVisible().catch(() => false)) await skipTour2.click();
+    await page.getByRole("button", { name: "Skip" }).click({ timeout: 2500 }).catch(() => {});
     await expect(page.getByText("Buy oat milk tomorrow 5pm #groceries")).toHaveCount(0);
 
     // Set up PIN lock, lock now, unlock, then test forgot-passcode reset
