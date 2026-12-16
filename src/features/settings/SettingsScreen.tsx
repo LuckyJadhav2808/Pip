@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import {
@@ -136,7 +138,14 @@ export function SettingsScreen() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const set = <K extends keyof Settings>(k: K) => (v: Settings[K]) => setSetting(k, v);
-  const notif = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  const [notif, setNotif] = useState<string>(() => (typeof Notification === "undefined" ? "unsupported" : Notification.permission));
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      void LocalNotifications.checkPermissions()
+        .then((res) => setNotif(res.display === "granted" ? "granted" : res.display === "denied" ? "denied" : "default"))
+        .catch(() => {});
+    }
+  }, []);
   const aiCaps = useMemo(() => checkAiCapabilities(), []);
   const activeProfile = profiles.find((p) => p.id === profileId);
 
@@ -398,13 +407,19 @@ export function SettingsScreen() {
                   : "Not asked yet"
           }
         >
-          {notif === "default" && (
+          {notif !== "granted" && notif !== "unsupported" && (
             <Button
               small
               variant="soft"
               arrow={false}
               onClick={async () => {
-                await Notification.requestPermission();
+                if (Capacitor.isNativePlatform()) {
+                  const res = await LocalNotifications.requestPermissions();
+                  setNotif(res.display === "granted" ? "granted" : "denied");
+                } else if (typeof Notification !== "undefined") {
+                  const res = await Notification.requestPermission();
+                  setNotif(res);
+                }
                 toast("Updated");
               }}
             >

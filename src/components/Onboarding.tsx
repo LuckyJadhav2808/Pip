@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { AnimatePresence, motion } from "motion/react";
+import { toast } from "sonner";
 import { Bell, Camera, Mic, ShieldCheck, Sparkles, Lock } from "lucide-react";
 import { useApp, seedWelcome } from "@/lib/store";
 import { Button, Chip, Toggle } from "./ui";
@@ -29,10 +32,59 @@ export function Onboarding() {
   };
 
   const perms = [
-    { icon: Bell, title: "Gentle reminders", body: "Pip can nudge you when a reminder is due. Only the ones you create.", ask: async () => { if (typeof Notification !== "undefined") await Notification.requestPermission(); } },
-    { icon: Camera, title: "Photos & camera", body: "Needed only when you attach a picture. Pip will ask again at that moment.", ask: async () => {} },
-    { icon: Mic, title: "Voice notes", body: "Hold the mic to dictate. Speech is turned into text on your device when supported.", ask: async () => { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ } } },
-    { icon: Lock, title: "App lock", body: "You can add a local PIN, passphrase, or biometrics anytime in Settings → Profile & Security.", ask: async () => {} },
+    {
+      icon: Bell,
+      title: "Gentle reminders",
+      body: "Pip can nudge you when a reminder is due. Only the ones you create.",
+      ask: async () => {
+        try {
+          if (Capacitor.isNativePlatform()) {
+            const res = await LocalNotifications.requestPermissions();
+            if (res.display !== "granted") toast("Notifications not allowed. You can enable them in device settings.");
+          } else if (typeof Notification !== "undefined") {
+            await Notification.requestPermission();
+          }
+        } catch {
+          toast("Notifications unavailable on this device");
+        }
+      },
+    },
+    {
+      icon: Camera,
+      title: "Photos & camera",
+      body: "Needed only when you attach a picture. Pip will ask again at that moment.",
+      ask: async () => {
+        try {
+          if (navigator.mediaDevices?.getUserMedia) {
+            const s = await navigator.mediaDevices.getUserMedia({ video: true });
+            s.getTracks().forEach((t) => t.stop());
+          }
+        } catch {
+          toast("Camera permission not granted. You can allow it later when attaching photos.");
+        }
+      },
+    },
+    {
+      icon: Mic,
+      title: "Voice notes",
+      body: "Hold the mic to dictate. Speech is turned into text on your device when supported.",
+      ask: async () => {
+        try {
+          if (navigator.mediaDevices?.getUserMedia) {
+            const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+            s.getTracks().forEach((t) => t.stop());
+          }
+        } catch {
+          toast("Microphone permission not granted. You can allow it later in device settings.");
+        }
+      },
+    },
+    {
+      icon: Lock,
+      title: "App lock",
+      body: "You can add a local PIN, passphrase, or biometrics anytime in Settings → Profile & Security.",
+      ask: async () => {},
+    },
   ];
 
   return (
