@@ -2,6 +2,35 @@ import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import type { Reminder } from "./types";
 
+const CHANNEL_REMINDERS = "pip-reminders";
+const CHANNEL_RITUALS = "pip-rituals";
+let channelsReady = false;
+
+export async function setupNotificationChannels(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || channelsReady) return;
+  channelsReady = true;
+  try {
+    await LocalNotifications.createChannel({
+      id: CHANNEL_REMINDERS,
+      name: "Reminders",
+      description: "Exact-time note and task reminders from Pip",
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    });
+    await LocalNotifications.createChannel({
+      id: CHANNEL_RITUALS,
+      name: "Daily Rituals & Quick Capture",
+      description: "Morning priorities, evening wrap-up, and quick capture",
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+    });
+  } catch {
+    // createChannel is Android 8+ only; ignore on iOS/older Android
+  }
+}
+
 function hashIdToInt(id: string): number {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) {
@@ -42,6 +71,7 @@ export async function scheduleNativeReminder(r: Reminder): Promise<void> {
 
     const granted = await ensureNotificationPermission();
     if (!granted) return;
+    await setupNotificationChannels();
 
     const everyMap: Record<Reminder["repeat"], "day" | "week" | "month" | undefined> = {
       none: undefined,
@@ -50,6 +80,7 @@ export async function scheduleNativeReminder(r: Reminder): Promise<void> {
       monthly: "month",
     };
     const every = everyMap[r.repeat];
+    const route = r.refType === "message" && r.refId ? `/?m=${encodeURIComponent(r.refId)}` : "/calendar";
 
     await LocalNotifications.schedule({
       notifications: [
@@ -57,8 +88,9 @@ export async function scheduleNativeReminder(r: Reminder): Promise<void> {
           id: nid,
           title: "Pip reminder",
           body: r.title,
+          channelId: CHANNEL_REMINDERS,
           schedule: every ? { at, allowWhileIdle: true, every } : { at, allowWhileIdle: true },
-          extra: { reminderId: r.id },
+          extra: { reminderId: r.id, route },
           actionTypeId: "PIP_REMINDER",
         },
       ],
@@ -80,6 +112,7 @@ export async function cancelNativeReminder(id: string): Promise<void> {
 export async function reconcileNativeReminders(reminders: Reminder[]): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
+    await setupNotificationChannels();
     await LocalNotifications.registerActionTypes({
       types: [
         {
@@ -93,6 +126,16 @@ export async function reconcileNativeReminders(reminders: Reminder[]): Promise<v
         },
       ],
     }).catch(() => {});
+
+    // Cancel any orphaned pending reminder notifications that were deleted or completed
+    const activeIds = new Set(reminders.filter((r) => !r.done).map((r) => hashIdToInt(r.id)));
+    const { notifications: pending } = await LocalNotifications.getPending().catch(() => ({ notifications: [] }));
+    const stale = pending
+      .filter((n) => n.id !== QUICK_CAPTURE_ID && n.id !== MORNING_RITUAL_ID && n.id !== EVENING_RITUAL_ID && !activeIds.has(n.id))
+      .map((n) => ({ id: n.id }));
+    if (stale.length > 0) {
+      await LocalNotifications.cancel({ notifications: stale }).catch(() => {});
+    }
 
     for (const r of reminders) {
       if (r.done) await cancelNativeReminder(r.id);
@@ -110,6 +153,7 @@ const EVENING_RITUAL_ID = 900_003;
 export async function syncQuickCaptureNotification(enabled: boolean): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
+    await setupNotificationChannels();
     await LocalNotifications.cancel({ notifications: [{ id: QUICK_CAPTURE_ID }] });
     if (!enabled) return;
     await LocalNotifications.schedule({
@@ -118,6 +162,7 @@ export async function syncQuickCaptureNotification(enabled: boolean): Promise<vo
           id: QUICK_CAPTURE_ID,
           title: "Quick capture to Pip",
           body: "Tap to jot a thought right away",
+          channelId: CHANNEL_RITUALS,
           ongoing: true,
           autoCancel: false,
           extra: { quickCapture: true },
@@ -129,12 +174,9 @@ export async function syncQuickCaptureNotification(enabled: boolean): Promise<vo
   }
 }
 
-function nextTimeForHHMM(hhmm: string, now = new Date()): Date {
+function parseHHMM(hhmm: string): { hour: number; minute: number } {
   const [h, m] = hhmm.split(":").map((x) => parseInt(x, 10) || 0);
-  const d = new Date(now);
-  d.setHours(h, m, 0, 0);
-  if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
-  return d;
+  return { hour: Math.max(0, Math.min(23, h)), minute: Math.max(0, Math.min(59, m)) };
 }
 
 export async function syncRitualNotifications(
@@ -146,6 +188,7 @@ export async function syncRitualNotifications(
 ): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
+    await setupNotificationChannels();
     await LocalNotifications.cancel({
       notifications: [{ id: MORNING_RITUAL_ID }, { id: EVENING_RITUAL_ID }],
     });
@@ -159,14 +202,16 @@ export async function syncRitualNotifications(
             openPrioritiesCount > 0
               ? `${openPrioritiesCount} priorities waiting — tap to pick today's Top 3.`
               : "Tap to pick today's Top 3 priorities.",
-          schedule: { at: nextTimeForHHMM(planNudge), allowWhileIdle: true, every: "day" },
+          channelId: CHANNEL_RITUALS,
+          schedule: { on: parseHHMM(planNudge), allowWhileIdle: true },
           extra: { route: "/plan" },
         },
         {
           id: EVENING_RITUAL_ID,
           title: "Evening Pip Wrap-up",
           body: `You saved ${todayNotesCount} note${todayNotesCount === 1 ? "" : "s"} today. Ready to wrap up?`,
-          schedule: { at: nextTimeForHHMM(wrapNudge), allowWhileIdle: true, every: "day" },
+          channelId: CHANNEL_RITUALS,
+          schedule: { on: parseHHMM(wrapNudge), allowWhileIdle: true },
           extra: { route: "/plan" },
         },
       ],

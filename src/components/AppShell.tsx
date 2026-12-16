@@ -568,17 +568,17 @@ function useReminderWatcher(ready: boolean) {
           window.dispatchEvent(new PopStateEvent("popstate"));
           return;
         }
+        const remId = extra?.reminderId;
+        if (remId) {
+          if (ev.actionId === "done") { completeReminder(remId); return; }
+          if (ev.actionId === "snooze_tonight") { snoozeReminder(remId, "tonight"); return; }
+          if (ev.actionId === "snooze_tomorrow") { snoozeReminder(remId, "tomorrow"); return; }
+          if (ev.actionId === "snooze_10m" || ev.actionId === "snooze") { snoozeReminder(remId, "10m"); return; }
+        }
         if (extra?.route) {
           window.history.pushState({}, "", extra.route);
           window.dispatchEvent(new PopStateEvent("popstate"));
-          return;
         }
-        const remId = extra?.reminderId;
-        if (!remId) return;
-        if (ev.actionId === "done") completeReminder(remId);
-        else if (ev.actionId === "snooze_tonight") snoozeReminder(remId, "tonight");
-        else if (ev.actionId === "snooze_tomorrow") snoozeReminder(remId, "tomorrow");
-        else if (ev.actionId === "snooze_10m" || ev.actionId === "snooze") snoozeReminder(remId, "10m");
       }).catch(() => {});
     }
 
