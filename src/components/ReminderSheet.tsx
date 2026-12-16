@@ -11,6 +11,12 @@ import { Button, Chip, Sheet } from "./ui";
 
 const toLocalInput = (d: Date) => format(d, "yyyy-MM-dd'T'HH:mm");
 
+export function parseLocalDateTimeInput(val: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(val.trim());
+  if (!m) return new Date(val);
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0, 0);
+}
+
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -34,7 +40,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
     setNl("");
     setRepeat("none");
     const [h, m] = settings.defaultReminderTime.split(":").map(Number);
-    const base = detectDate(title)?.date ?? set(addHours(new Date(), 1), { minutes: 0, seconds: 0, milliseconds: 0 });
+    const base = detectDate(title)?.date ?? addHours(new Date(), 1);
     setWhen(toLocalInput(title && detectDate(title) ? base : base.getHours() >= 21 ? set(addDays(new Date(), 1), { hours: h, minutes: m }) : base));
   }, [open, title, settings.defaultReminderTime]);
 
@@ -45,7 +51,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
   };
 
   const save = () => {
-    const date = new Date(when);
+    const date = parseLocalDateTimeInput(when);
     if (isNaN(date.getTime())) return toast.error("Pick a valid date and time");
     if (onPick) {
       onPick(date, repeat);

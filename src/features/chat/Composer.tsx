@@ -69,6 +69,13 @@ export function Composer({
     }
   }, [editing]);
 
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [text, listMode]);
+
   const checkClipboard = async () => {
     try {
       if (!navigator.clipboard?.readText) return;
@@ -206,6 +213,8 @@ export function Composer({
       setDismissed(false);
       setClipText(null);
       onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save note");
     } finally {
       setSending(false);
     }
@@ -395,7 +404,7 @@ export function Composer({
       )}
 
       <div className="flex items-end gap-1.5 rounded-[28px] border border-[var(--hair)] bg-[var(--card)] p-1.5 shadow-[var(--shadow)]">
-        <IconButton label="Add attachment or tool" onClick={() => setAttachOpen(true)}>
+        <IconButton label="Add attachment or tool" onPointerDown={(e) => e.preventDefault()} onClick={() => setAttachOpen(true)}>
           <Plus size={20} />
         </IconButton>
         <input
@@ -443,13 +452,14 @@ export function Composer({
               void send();
             }
           }}
-          placeholder={listMode ? "One item per line…" : "Write anything… (/ for commands)"}
+          placeholder={listMode ? "One item per line…" : "Write a note…"}
           aria-label="Message"
-          className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] outline-none placeholder:text-ink2"
+          className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-normal outline-none placeholder:text-ink2"
         />
 
         <IconButton
           label={listMode ? "Plain text" : "Checklist"}
+          onPointerDown={(e) => e.preventDefault()}
           onClick={() => setListMode((v) => !v)}
           className={listMode ? "!bg-[var(--mint)] !text-black" : ""}
         >
@@ -460,7 +470,8 @@ export function Composer({
           label="Send"
           solid
           disabled={!hasContent || sending}
-          onPointerDown={() => {
+          onPointerDown={(e) => {
+            e.preventDefault();
             if (!hasContent) return;
             longPressedRef.current = false;
             sendPressTimer.current = setTimeout(() => {
@@ -470,6 +481,12 @@ export function Composer({
             }, 450);
           }}
           onPointerUp={() => {
+            if (sendPressTimer.current) {
+              clearTimeout(sendPressTimer.current);
+              sendPressTimer.current = null;
+            }
+          }}
+          onPointerCancel={() => {
             if (sendPressTimer.current) {
               clearTimeout(sendPressTimer.current);
               sendPressTimer.current = null;

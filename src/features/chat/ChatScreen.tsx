@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { format, isSameDay } from "date-fns";
 import { toast } from "sonner";
-import { ArrowDown, Inbox, LayoutGrid, Layers, Menu, Search, Sparkles, Trash2, X, Pin } from "lucide-react";
+import { Archive, ArrowDown, Inbox, LayoutGrid, Layers, Menu, Search, Sparkles, Trash2, X, Pin } from "lucide-react";
 import { archiveItem, appendPosition, newCard, useApp } from "@/lib/store";
 import { Sky } from "@/components/Sky";
 import { MyPip } from "@/components/Pip";
@@ -137,6 +137,7 @@ export function ChatScreen() {
         <div className="flex items-start justify-between">
           <IconButton label="Open menu" onClick={() => setDrawer(true)}><Menu /></IconButton>
           <div className="flex gap-2">
+            <Link to="/archive" className="icon-btn" aria-label="Archive"><Archive size={18} /></Link>
             <IconButton label="Search in chat" onClick={() => { setChatSearchOpen((v) => !v); if (chatSearchOpen) setChatQuery(""); }}><Search /></IconButton>
             <Link to="/search" className="icon-btn" aria-label="Global search"><Sparkles size={18} /></Link>
           </div>
@@ -229,7 +230,7 @@ export function ChatScreen() {
             </Fragment>
           ))
         )}
-        <div ref={endRef} />
+        <div ref={endRef} className="scroll-mb-64" />
       </main>
 
       {!atBottom && !selecting && (

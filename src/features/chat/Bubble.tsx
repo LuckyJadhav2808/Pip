@@ -77,8 +77,8 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
           onPointerDown={down} onPointerMove={move} onPointerUp={clear} onPointerCancel={clear} onClick={tapped}
           onContextMenu={(e) => { e.preventDefault(); clear(); onMenu(m); }}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (selecting) toggleSelected(m.id); else onMenu(m); } }}
-          className={cn("bubble select-none text-left", `c-${m.color}`, isSel && "ring-4 ring-[var(--ink)]")}
-          style={{ WebkitTouchCallout: "none", maxWidth: "100%" }}
+          className={cn("bubble select-none text-left !max-w-full", `c-${m.color}`, isSel && "ring-4 ring-[var(--ink)]")}
+          style={{ WebkitTouchCallout: "none" }}
         >
           {m.pinned && <Pin size={12} className="mb-1 inline-block opacity-70" aria-label="Pinned" />}
           {quote && <p className="mb-1.5 line-clamp-2 rounded-xl bg-black/10 px-2 py-1 text-xs font-bold">{quote.body || "Checklist"}</p>}
