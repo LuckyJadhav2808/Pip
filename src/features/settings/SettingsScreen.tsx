@@ -361,6 +361,21 @@ export function SettingsScreen() {
         <T title="Reduce motion" hint="Calms animations, mascot and sky" k="reduceMotion" />
         <T title="Living sky" hint="Sun, moon and clouds behind the chat header" k="livingSky" />
         <T title="Haptics" k="haptics" />
+        <T title="Sounds" hint="Soft synthesized UI chimes (off by default)" k="sounds" />
+        <div className="py-3">
+          <p className="overline mb-2">Visual quality</p>
+          <Segmented
+            label="Visual quality"
+            value={s.visualQuality}
+            onChange={set("visualQuality")}
+            options={[
+              { value: "auto", label: "Auto" },
+              { value: "high", label: "High" },
+              { value: "balanced", label: "Balanced" },
+              { value: "lite", label: "Lite" },
+            ]}
+          />
+        </div>
         <SettingRow title="Text size" hint="Pip follows your device text size and browser zoom." />
       </Section>
 

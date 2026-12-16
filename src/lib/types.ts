@@ -164,6 +164,8 @@ export type Settings = {
   wrapNudge: string;
   equippedSticker: string;
   imageMax: number;
+  sounds: boolean;
+  visualQuality: "auto" | "high" | "balanced" | "lite";
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -200,4 +202,6 @@ export const DEFAULT_SETTINGS: Settings = {
   wrapNudge: "20:30",
   equippedSticker: "base",
   imageMax: 1024,
+  sounds: false,
+  visualQuality: "auto",
 };

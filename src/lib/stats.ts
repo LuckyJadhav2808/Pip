@@ -37,9 +37,14 @@ export function weekCounts(d: Data, plan: Record<string, PlanDay>) {
   });
 }
 
+import { confettiCountForTier, type QualityTier } from "./quality";
+import { playSound } from "./sound";
+
 export async function fireConfetti() {
   if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") return;
   if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  playSound("celebrate");
+  const tier = (typeof document !== "undefined" ? (document.documentElement.dataset.quality as QualityTier | undefined) : undefined) ?? "high";
   const { default: confetti } = await import("canvas-confetti");
-  confetti({ particleCount: 90, spread: 75, origin: { y: 0.7 }, colors: ["#FFE59A", "#FFB5C1", "#B7E1D1", "#A9D3FF", "#D9C8FF", "#D7F55A"] });
+  confetti({ particleCount: confettiCountForTier(tier), spread: 75, origin: { y: 0.7 }, colors: ["#FFE59A", "#FFB5C1", "#B7E1D1", "#A9D3FF", "#D9C8FF", "#D7F55A"] });
 }

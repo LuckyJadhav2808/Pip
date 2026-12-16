@@ -1,7 +1,10 @@
-"use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { PipAccessory, PipColor, PipMood } from "@/lib/types";
 import { useApp } from "@/lib/store";
+import { haptic } from "@/lib/utils";
+import { playSound } from "@/lib/sound";
+import { fireConfetti } from "@/lib/stats";
 
 type Props = {
   mood?: PipMood;
@@ -20,10 +23,21 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
   const reduce = useApp((s) => s.settings.reduceMotion);
   const live = animate && !reduce;
   const [look, setLook] = useState({ x: 0, y: 0 });
+  const [offscreen, setOffscreen] = useState(false);
+  const [tickled, setTickled] = useState(false);
+  const taps = useRef<{ count: number; last: number }>({ count: 0, last: 0 });
   const ref = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
-    if (!live) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting), { threshold: 0.05 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!live || offscreen) return;
     const onMove = (e: PointerEvent) => {
       const el = ref.current;
       if (!el) return;
@@ -36,22 +50,40 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
-  }, [live]);
+  }, [live, offscreen]);
+
+  const onTapPip = () => {
+    if (!animate) return;
+    const now = Date.now();
+    taps.current.count = now - taps.current.last < 900 ? taps.current.count + 1 : 1;
+    taps.current.last = now;
+    haptic("light");
+    playSound("pop");
+    if (taps.current.count >= 5) {
+      taps.current.count = 0;
+      setTickled(true);
+      void fireConfetti();
+      toast("Hehe, that tickles!");
+      setTimeout(() => setTickled(false), 1800);
+    }
+  };
+
+  const activeMood: PipMood = tickled ? "party" : mood;
 
   const fill = `var(--${color})`;
-  const eyeY = mood === "thinking" ? 58 : 62;
-  const closed = mood === "sleepy";
+  const eyeY = activeMood === "thinking" ? 58 : 62;
+  const closed = activeMood === "sleepy";
   const eyeL = closed ? (
     <path d="M40 63 Q46 69 52 63" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
   ) : (
-    <ellipse cx="46" cy={eyeY} rx={mood === "shy" ? 4.2 : 5} ry={mood === "shy" ? 6 : 7.5} fill={INK} />
+    <ellipse cx="46" cy={eyeY} rx={activeMood === "shy" ? 4.2 : 5} ry={activeMood === "shy" ? 6 : 7.5} fill={INK} />
   );
   const eyeR = closed ? (
     <path d="M68 63 Q74 69 80 63" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
-  ) : mood === "wink" ? (
+  ) : activeMood === "wink" ? (
     <path d="M68 64 Q74 57 80 64" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
   ) : (
-    <ellipse cx="74" cy={eyeY} rx={mood === "shy" ? 4.2 : 5} ry={mood === "shy" ? 6 : 7.5} fill={INK} />
+    <ellipse cx="74" cy={eyeY} rx={activeMood === "shy" ? 4.2 : 5} ry={activeMood === "shy" ? 6 : 7.5} fill={INK} />
   );
 
   const mouth: Record<PipMood, React.ReactNode> = {
@@ -72,7 +104,9 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
       width={size}
       height={size * (134 / 120)}
       role="img"
-      aria-label={label ?? `Pip the mascot, feeling ${mood}`}
+      aria-label={label ?? `Pip the mascot, feeling ${activeMood}`}
+      data-offscreen={offscreen ? "true" : undefined}
+      onClick={onTapPip}
       className={`${live ? "" : "pip-static"} ${className ?? ""}`}
       style={{ overflow: "visible", flex: "none" }}
     >
@@ -92,7 +126,7 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
         {/* shine */}
         <path d="M30 48 C32 36 40 28 50 24" stroke="rgba(255,255,255,.7)" strokeWidth="5" strokeLinecap="round" fill="none" />
 
-        {(mood === "shy" || mood === "party") && (
+        {(activeMood === "shy" || activeMood === "party") && (
           <>
             <ellipse cx="36" cy="76" rx="7" ry="4.5" fill="#ff8aa0" opacity=".55" />
             <ellipse cx="84" cy="76" rx="7" ry="4.5" fill="#ff8aa0" opacity=".55" />
@@ -103,26 +137,26 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
           <g className="pip-eye">{eyeL}</g>
           <g className="pip-eye">{eyeR}</g>
         </g>
-        {mood === "focus" && (
+        {activeMood === "focus" && (
           <>
             <path d="M38 50 L54 53" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
             <path d="M82 50 L66 53" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
           </>
         )}
-        {mouth[mood]}
-        {mood === "sad" && <path d="M82 70 Q85 76 82 80 Q79 76 82 70 Z" fill="#5aa9ff" />}
-        {mood === "sleepy" && (
+        {mouth[activeMood]}
+        {activeMood === "sad" && <path d="M82 70 Q85 76 82 80 Q79 76 82 70 Z" fill="#5aa9ff" />}
+        {activeMood === "sleepy" && (
           <text x="92" y="30" fontSize="16" fontWeight="800" fill={INK} fontFamily="var(--font-display)" style={live ? { animation: "floatz 3s infinite" } : undefined}>
             z
           </text>
         )}
-        {mood === "thinking" && (
+        {activeMood === "thinking" && (
           <>
             <circle cx="96" cy="8" r="3" fill={INK} opacity=".7" />
             <circle cx="104" cy="-2" r="4.5" fill={INK} opacity=".7" />
           </>
         )}
-        {mood === "party" && (
+        {activeMood === "party" && (
           <>
             <circle cx="10" cy="20" r="3" fill="var(--blush)" />
             <circle cx="112" cy="12" r="3" fill="var(--sky)" />
@@ -161,7 +195,7 @@ export function Pip({ mood = "happy", color = "butter", accessory = "none", size
           </g>
         )}
       </g>
-      <title id={id}>{label ?? `Pip ${mood}`}</title>
+      <title id={id}>{label ?? `Pip ${activeMood}`}</title>
     </svg>
   );
 }

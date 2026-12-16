@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toPng } from "html-to-image";
 import { toast } from "sonner";
@@ -34,6 +34,25 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
   const [dismissed, setDismissed] = useState<string[]>([]);
   const frame = useRef<HTMLDivElement>(null);
   const pan = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (locked || items.length === 0) return;
+    let lastShake = 0;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const a = e.accelerationIncludingGravity;
+      if (!a) return;
+      const mag = Math.hypot(a.x ?? 0, a.y ?? 0, a.z ?? 0);
+      if (mag > 25 && Date.now() - lastShake > 2000) {
+        lastShake = Date.now();
+        items.forEach((it) => {
+          update("spaceItems", it.id, { rot: Math.round((Math.random() - 0.5) * 14) });
+        });
+        toast("Stickies shuffled!");
+      }
+    };
+    window.addEventListener("devicemotion", onMotion);
+    return () => window.removeEventListener("devicemotion", onMotion);
+  }, [locked, items, update]);
 
   const isCanvasSpace = space?.template === "canvas";
   const suggestions = useMemo(() => {

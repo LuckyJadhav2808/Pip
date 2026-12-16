@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import { Toaster, toast } from "sonner";
 import { addDays, addHours, addMinutes, addMonths, addWeeks, set as setDate } from "date-fns";
 import { Bell, Grid2x2, KanbanSquare, MessageCircle, Plus, Timer, User, Sun, Shuffle, StickyNote } from "lucide-react";
@@ -14,6 +14,8 @@ import { CardEditorHost } from "./CardEditor";
 import { Onboarding } from "./Onboarding";
 import { ReminderSheet } from "./ReminderSheet";
 import { LockScreen } from "./LockScreen";
+import { StickerSprite } from "./StickerSprite";
+import { measureStartupQuality } from "@/lib/quality";
 import { cn } from "@/lib/utils";
 import { say, APP_NAME, TAGLINE } from "@/copy/pip";
 
@@ -51,12 +53,40 @@ export function AppShell({ children }: { children: ReactNode }) {
       el.dataset.mode = dark ? "dark" : "light";
       el.dataset.motion = settings.reduceMotion ? "reduced" : "";
       el.dataset.haptics = settings.haptics ? "on" : "off";
+      if (settings.visualQuality !== "auto") {
+        el.dataset.quality = settings.visualQuality;
+      }
     };
     apply();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [settings.theme, settings.mode, settings.reduceMotion, settings.haptics]);
+  }, [settings.theme, settings.mode, settings.reduceMotion, settings.haptics, settings.visualQuality]);
+
+  useEffect(() => {
+    const el = document.documentElement;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData && settings.visualQuality === "auto") {
+      el.dataset.quality = "lite";
+      return;
+    }
+    if (settings.visualQuality === "auto") {
+      return measureStartupQuality((tier) => {
+        if (useApp.getState().settings.visualQuality === "auto") {
+          el.dataset.quality = tier;
+        }
+      });
+    }
+  }, [settings.visualQuality]);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "hidden") document.documentElement.dataset.paused = "1";
+      else delete document.documentElement.dataset.paused;
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   // Background lock, privacy curtain & auto-lock inactivity timer
   useEffect(() => {
@@ -177,19 +207,22 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
 
   return (
-    <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
-      {content}
-      {privacyCurtain && security.enabled && (
-        <div
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-[var(--cream)]/95 backdrop-blur-xl"
-          aria-hidden
-        >
-          <Pip mood="shy" size={88} animate={false} />
-          <p className="overline">Pip is locked</p>
-        </div>
-      )}
-      <Toaster position="bottom-center" offset={104} mobileOffset={{ bottom: 104 }} closeButton={false} />
-    </MotionConfig>
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
+        <StickerSprite />
+        {content}
+        {privacyCurtain && security.enabled && (
+          <div
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-[var(--cream)]/95 backdrop-blur-xl"
+            aria-hidden
+          >
+            <Pip mood="shy" size={88} animate={false} />
+            <p className="overline">Pip is locked</p>
+          </div>
+        )}
+        <Toaster position="bottom-center" offset={104} mobileOffset={{ bottom: 104 }} closeButton={false} />
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 

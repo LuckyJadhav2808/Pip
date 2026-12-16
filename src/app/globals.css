@@ -51,6 +51,8 @@
   --danger-text: #b3243f;
   --info: #5aa9ff;
   --shadow: 0 1px 2px rgba(17, 17, 17, 0.05), 0 10px 28px -10px rgba(17, 17, 17, 0.16);
+  --dur-fast: 150ms;
+  --dur-base: 250ms;
   --nav-bg: #111111;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -239,6 +241,19 @@ input[type="range"] { accent-color: var(--ink); width: 100%; height: 44px; }
 .pip-eye { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
 .pip-body { transform-origin: 50% 90%; animation: breathe 4s ease-in-out infinite; }
 .pip-static .pip-eye, .pip-static .pip-body { animation: none; }
+[data-offscreen="true"] .pip-eye, [data-offscreen="true"] .pip-body,
+[data-offscreen="true"] .sky-cloud, [data-offscreen="true"] .sky-bird,
+[data-offscreen="true"] .sky-star, [data-offscreen="true"] .sky-shoot,
+[data-paused="1"] * { animation-play-state: paused !important; }
+[data-quality="lite"] { --shadow: 0 2px 6px rgba(17, 17, 17, 0.12); }
+[data-quality="lite"] .backdrop-blur-md,
+[data-quality="lite"] .backdrop-blur-xl { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: var(--cream) !important; }
+@supports not (backdrop-filter: blur(1px)) {
+  .backdrop-blur-md, .backdrop-blur-xl { background: var(--cream) !important; }
+}
+.paper-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.8' numOctaves='2'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23n)' opacity='.03'/%3E%3C/svg%3E");
+}
 .sky-cloud { animation: drift 60s linear infinite; }
 .sky-bird { animation: flap 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 .sky-star { animation: twinkle 3s ease-in-out infinite; }
