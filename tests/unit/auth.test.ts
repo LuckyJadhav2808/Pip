@@ -7,11 +7,14 @@ import {
   generateSaltHex,
 } from "@/auth/crypto";
 import {
+  authenticateWithBiometrics,
   changePasscode,
+  checkBiometricsAvailable,
   computeBackoffMs,
   getSecurityConfig,
   removePasscode,
   resetPasscodeWithRecovery,
+  saveSecurityConfig,
   setupPasscode,
   verifyPasscode,
   verifyRecoveryPhrase,
@@ -73,6 +76,13 @@ describe("Local auth & cryptography", () => {
 
     await removePasscode(pid, "my-long-pass");
     expect((await getSecurityConfig(pid)).enabled).toBe(false);
+
+    const bio = await checkBiometricsAvailable();
+    expect(bio.available).toBe(false);
+    expect(await authenticateWithBiometrics()).toBe(false);
+    const cfg = await getSecurityConfig(pid);
+    await saveSecurityConfig(pid, { ...cfg, autoLockMinutes: 10 });
+    expect((await getSecurityConfig(pid)).autoLockMinutes).toBe(10);
 
     await wipeProfileSecurity(pid);
   });

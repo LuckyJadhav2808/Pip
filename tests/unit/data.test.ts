@@ -3,10 +3,13 @@ import { between, isUuidV7, uuidv7 } from "@/data/id";
 import {
   LocalDatabase,
   createEmptySnapshot,
+  getActiveDatabase,
   migrateSnapshot,
+  openProfileDatabase,
   purgeExpiredTrash,
+  resetActiveDatabaseRef,
 } from "@/data/database";
-import { cleanupOrphanMedia, isMediaRef, loadMediaUrl, saveMediaDataUrl } from "@/data/media";
+import { bytesToDataUrl, cleanupOrphanMedia, dataUrlToBytes, isMediaRef, loadMediaUrl, saveMediaDataUrl } from "@/data/media";
 import {
   createProfile,
   deleteProfileRecord,
@@ -60,6 +63,17 @@ describe("SQLite schema migrations & trash purge", () => {
     expect(migrated.aiVectors?.m1?.textHash).toBe("abc");
   });
 
+  it("migrates v3 fixture to v4", () => {
+    const v3Fixture = {
+      schemaVersion: 3,
+      messages: [{ id: uuidv7(), kind: "voice", body: "v3", color: "none", pinned: false, tags: [], checklist: [], images: [], cardId: null, replyTo: null, archived: false, deletedAt: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }],
+    };
+    const migrated = migrateSnapshot(v3Fixture);
+    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.messages[0].kind).toBe("text");
+    expect(migrated.messages[0].files).toEqual([]);
+  });
+
   it("migrates inline base64 images to media:// refs and cleans up orphans", async () => {
     const pid = "media-mig-test";
     const db = new LocalDatabase(pid);
@@ -77,10 +91,23 @@ describe("SQLite schema migrations & trash purge", () => {
     expect(await loadMediaUrl(pid, ref)).toBe(inlinePng);
 
     // Add an orphan media entry and clean it up
-    const orphanRef = await saveMediaDataUrl(pid, inlinePng);
+    const orphanRef = await saveMediaDataUrl(pid, inlinePng, inlinePng);
+    expect(await loadMediaUrl(pid, orphanRef, true)).toBe(inlinePng);
     const removed = await cleanupOrphanMedia(pid, new Set([ref]));
     expect(removed).toBe(1);
     expect(await loadMediaUrl(pid, orphanRef)).toBe("");
+
+    const bytes = dataUrlToBytes(inlinePng);
+    expect(bytes.length).toBeGreaterThan(0);
+    expect(bytesToDataUrl(bytes, "image/png").startsWith("data:image/png;base64,")).toBe(true);
+
+    const autoSnap = await db.saveAutoSnapshot("unit-test");
+    expect((await db.listAutoSnapshots()).some((s) => s.id === autoSnap.id)).toBe(true);
+    await db.scheduleWrite((prev) => ({ ...prev, settings: { ...prev.settings, nickname: "PipTest" } }));
+    await db.flush();
+    await db.replaceAll(autoSnap.payload);
+    await db.deleteAutoSnapshot(autoSnap.id);
+    await db.rekeyNativeDb("abcd".repeat(16));
     await db.eraseProfileData();
   });
 
@@ -131,5 +158,13 @@ describe("Multi-profile isolation", () => {
     await db1.eraseProfileData();
     deleteProfileRecord(p1.id);
     expect(listProfiles().map((p) => p.id)).toEqual([p2.id]);
+
+    const active = await openProfileDatabase(p2.id);
+    expect(getActiveDatabase()).toBe(active);
+    const fts = await active.searchFts("anything");
+    expect(Array.isArray(fts.messageIds)).toBe(true);
+    await active.close();
+    resetActiveDatabaseRef();
+    expect(getActiveDatabase()).toBeNull();
   });
 });

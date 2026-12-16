@@ -9,6 +9,7 @@ import {
   smartRank,
   weeklyReflection,
 } from "@/lib/smart";
+import { BUILTIN_MODEL_VERSION, checkAiCapabilities, fastTextHash, reindexVectors } from "@/ai/smartPack";
 
 describe("Lightweight AI & Search", () => {
   it("concept lexicon connects related terms (doctor appointment vs dentist visit)", () => {
@@ -88,5 +89,19 @@ describe("Lightweight AI & Search", () => {
     const ref = weeklyReflection({ messages: msgs, cards: [] }, {}, now);
     expect(ref.notesCount).toBe(1);
     expect(ref.topThemes).toContain("health");
+  });
+
+  it("smartPack reindexVectors caches unchanged hashes and updates stale ones", async () => {
+    const caps = checkAiCapabilities();
+    expect(typeof caps.supported).toBe("boolean");
+    const items = [{ id: "1", text: "Buy oat milk" }, { id: "2", text: "Dentist visit" }];
+    const first = await reindexVectors(items, {}, BUILTIN_MODEL_VERSION, embed);
+    expect(Object.keys(first)).toEqual(["1", "2"]);
+    expect(first["1"].textHash).toBe(fastTextHash("Buy oat milk"));
+
+    const second = await reindexVectors(items, first, BUILTIN_MODEL_VERSION, () => {
+      throw new Error("should not re-embed unchanged text");
+    });
+    expect(second["1"].vector).toEqual(first["1"].vector);
   });
 });

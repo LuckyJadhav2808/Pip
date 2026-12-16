@@ -216,8 +216,15 @@ export async function createThumbnailDataUrl(dataUrl: string, maxEdge = 320): Pr
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => {
       const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = () => rej(new Error("bad image"));
+      const timer = setTimeout(() => rej(new Error("img-timeout")), 250);
+      i.onload = () => {
+        clearTimeout(timer);
+        res(i);
+      };
+      i.onerror = () => {
+        clearTimeout(timer);
+        rej(new Error("bad image"));
+      };
       i.src = dataUrl;
     });
     const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));

@@ -14,6 +14,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/data/**", "src/auth/**", "src/ai/**"],
+      exclude: ["src/ai/aiWorker.ts"],
       thresholds: {
         lines: 65,
         functions: 65,

@@ -30,6 +30,7 @@ describe("Zip backup & restore", () => {
 
     const fullEnc = await inspectBackupZip(encZip, "secret-zip-password");
     expect(fullEnc.data?.messages[0].body).toBe("backup note");
+    await expect(inspectBackupZip(encZip, "wrong-password")).rejects.toThrow();
   });
 
   it("restores with auto-snapshot and rejects invalid zips", async () => {
