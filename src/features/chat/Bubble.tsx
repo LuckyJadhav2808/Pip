@@ -1,13 +1,17 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { motion, type PanInfo } from "motion/react";
 import { format } from "date-fns";
-import { Bell, CheckCircle2, CornerUpLeft, Archive, Pin, LayoutGrid } from "lucide-react";
+import { Bell, CheckCircle2, CornerUpLeft, Archive, Pin, LayoutGrid, FileText } from "lucide-react";
+import { toast } from "sonner";
 import { useApp } from "@/lib/store";
 import type { Message } from "@/lib/types";
 import { Checkbox } from "@/components/ui";
 import { Linkify } from "@/components/Markdown";
-import { cn, haptic } from "@/lib/utils";
+import { MediaImage } from "@/components/MediaImage";
+import { Lightbox } from "@/components/Lightbox";
+import { loadMediaUrl } from "@/data/media";
+import { cn, download, haptic } from "@/lib/utils";
 
 type Props = {
   m: Message;
@@ -18,7 +22,8 @@ type Props = {
 };
 
 export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
-  const { data, settings, update, selecting, selected, toggleSelected, openCard } = useApp();
+  const { data, settings, update, selecting, selected, toggleSelected, openCard, profileId } = useApp();
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef({ x: 0, y: 0 });
   const fired = useRef(false);
@@ -80,7 +85,41 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
           {m.images.length > 0 && (
             <div className={cn("mb-1.5 grid gap-1", m.images.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
               {m.images.slice(0, 4).map((src, i) => (
-                <img key={i} src={src} alt={`Photo ${i + 1}`} className="aspect-[4/3] w-full rounded-2xl object-cover" draggable={false} />
+                <button
+                  key={i}
+                  type="button"
+                  aria-label={`View photo ${i + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxIdx(i);
+                  }}
+                  className="overflow-hidden rounded-2xl p-0"
+                >
+                  <MediaImage src={src} alt={`Photo ${i + 1}`} className="aspect-[4/3] w-full rounded-2xl object-cover" draggable={false} />
+                </button>
+              ))}
+            </div>
+          )}
+          {(m.files?.length ?? 0) > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
+              {m.files!.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    const url = await loadMediaUrl(profileId, f.ref, false);
+                    if (!url) {
+                      toast.error("File unavailable");
+                      return;
+                    }
+                    download(url, f.name);
+                  }}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-black/10 px-2.5 py-1 text-xs font-bold"
+                >
+                  <FileText size={13} />
+                  <span className="max-w-[160px] truncate">{f.name}</span>
+                </button>
               ))}
             </div>
           )}
@@ -94,7 +133,18 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
               ))}
             </ul>
           ) : (
-            m.body && <p className="whitespace-pre-wrap font-semibold"><Linkify text={m.body} /></p>
+            m.body && (
+              <p className="whitespace-pre-wrap font-semibold">
+                <Linkify
+                  text={m.body}
+                  onWikiLink={(title) => {
+                    const target = data.cards.find((c) => !c.deletedAt && c.title.trim().toLowerCase() === title.toLowerCase());
+                    if (target) openCard(target.id);
+                    else toast(`No card named "${title}"`);
+                  }}
+                />
+              </p>
+            )
           )}
           <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[0.72rem] font-bold opacity-75">
             {reminder && <span className="inline-flex items-center gap-1"><Bell size={11} />{format(new Date(reminder.remindAt), "MMM d, h:mm a")}</span>}
@@ -107,6 +157,13 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
           </div>
         </div>
       </motion.div>
+      <Lightbox
+        images={m.images}
+        index={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={setLightboxIdx}
+        onDelete={(idx) => update("messages", m.id, { images: m.images.filter((_, j) => j !== idx) })}
+      />
     </motion.div>
   );
 }

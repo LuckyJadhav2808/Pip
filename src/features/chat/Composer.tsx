@@ -1,202 +1,599 @@
-"use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { toast } from "sonner";
-import { format } from "date-fns";
-import { Bell, ImagePlus, ListChecks, Mic, Send, Sparkles, X, CornerUpLeft, Check } from "lucide-react";
-import { useApp, newMessage } from "@/lib/store";
-import { cardText, detectChecklist, detectDate, findDuplicate, messageText, suggestTag } from "@/lib/smart";
-import { downscaleImage, extractTags, haptic, nowIso, uid } from "@/lib/utils";
-import type { Message, Reminder } from "@/lib/types";
-import { Chip, IconButton } from "@/components/ui";
+import {
+  ArrowUp,
+  Bell,
+  Camera as CameraIcon,
+  CheckSquare,
+  Clipboard,
+  FileText,
+  ImagePlus,
+  Layers,
+  Plus,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { appendPosition, newCard, newMessage, useApp } from "@/lib/store";
+import { Chip, IconButton, Sheet } from "@/components/ui";
+import { MediaImage } from "@/components/MediaImage";
 import { ReminderSheet } from "@/components/ReminderSheet";
+import { detectChecklist, detectDate, messageText, suggestTag } from "@/lib/smart";
+import { createThumbnailDataUrl, saveMediaDataUrl } from "@/data/media";
+import { defaultTarget } from "./MessageMenu";
+import type { FileAttachment, Message } from "@/lib/types";
+import { haptic, nowIso, uid } from "@/lib/utils";
 import { say } from "@/copy/pip";
 
-type SR = { start: () => void; stop: () => void; continuous: boolean; interimResults: boolean; lang: string; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null };
+const SLASH_COMMANDS = [
+  { cmd: "/todo", hint: "Start a checklist" },
+  { cmd: "/remind", hint: "Send & set a reminder" },
+  { cmd: "/board", hint: "Send straight as a card" },
+  { cmd: "/tag", hint: "Insert #tag" },
+] as const;
 
-export function Composer({ editing, replyTo, onDone }: { editing: Message | null; replyTo: Message | null; onDone: () => void }) {
-  const { data, settings, add, update } = useApp();
+export function Composer({
+  editing,
+  replyTo,
+  onDone,
+}: {
+  editing: Message | null;
+  replyTo: Message | null;
+  onDone: () => void;
+}) {
+  const { data, add, update, settings, openCard, profileId } = useApp();
   const [text, setText] = useState("");
+  const [imgs, setImgs] = useState<string[]>([]);
+  const [files, setFiles] = useState<FileAttachment[]>([]);
   const [listMode, setListMode] = useState(false);
-  const [remindAt, setRemindAt] = useState<{ date: Date; repeat: Reminder["repeat"] } | null>(null);
-  const [images, setImages] = useState<string[]>([]);
-  const [dismissed, setDismissed] = useState<string[]>([]);
   const [remOpen, setRemOpen] = useState(false);
-  const [listening, setListening] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [sendMenuOpen, setSendMenuOpen] = useState(false);
+  const [clipText, setClipText] = useState<string | null>(null);
+  const [dismissedClip, setDismissedClip] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const rec = useRef<SR | null>(null);
-  const base = useRef("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sendPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressedRef = useRef(false);
 
   useEffect(() => {
     if (editing) {
-      setText(editing.kind === "checklist" ? editing.checklist.map((c) => c.text).join("\n") : editing.body);
-      setListMode(editing.kind === "checklist");
-      ref.current?.focus();
+      setText(editing.body);
+      setImgs(editing.images);
+      setFiles(editing.files ?? []);
+      inputRef.current?.focus();
     }
   }, [editing]);
 
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const on = () => document.documentElement.style.setProperty("--kb", `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
-    vv.addEventListener("resize", on);
-    vv.addEventListener("scroll", on);
-    return () => { vv.removeEventListener("resize", on); vv.removeEventListener("scroll", on); };
-  }, []);
+  const checkClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) return;
+      const raw = (await navigator.clipboard.readText()).trim();
+      if (raw && raw.length >= 4 && raw.length <= 280 && raw !== dismissedClip && raw !== text.trim()) {
+        setClipText(raw);
+      }
+    } catch {
+      // Clipboard permission not granted; ignore silently
+    }
+  };
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 140) + "px";
+  const smart = settings.smart;
+  const tagSuggestion = useMemo(
+    () =>
+      smart && settings.smartTags && text.length > 5
+        ? suggestTag(
+            text,
+            data.messages.map((m) => ({ id: m.id, text: messageText(m), tags: m.tags })),
+          )
+        : null,
+    [smart, settings.smartTags, text, data.messages],
+  );
+  const detectedDate = useMemo(
+    () => (smart && settings.smartReminders && text.length > 4 ? detectDate(text) : null),
+    [smart, settings.smartReminders, text],
+  );
+  const canList = useMemo(
+    () => smart && settings.smartChecklist && !listMode && (detectChecklist(text)?.length ?? 0) >= 3,
+    [smart, settings.smartChecklist, listMode, text],
+  );
+
+  // /slash command palette
+  const slashMatches = useMemo(() => {
+    if (!text.startsWith("/")) return [];
+    const q = text.split(/\s/)[0].toLowerCase();
+    return SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q));
   }, [text]);
 
-  const smartOn = settings.smart;
-  const suggestions = useMemo(() => {
-    if (!smartOn || text.trim().length < 3) return [];
-    const out: { key: string; label: string; why?: string; run: () => void; icon: "bell" | "list" | "tag" | "warn" }[] = [];
-    if (settings.smartReminders && !remindAt && !editing) {
-      const d = detectDate(text);
-      if (d) out.push({ key: "date", icon: "bell", label: `Remind me ${format(d.date, "EEE h:mm a")}`, why: `Found “${d.label}” in your note`, run: () => setRemindAt({ date: d.date, repeat: "none" }) });
-    }
-    if (settings.smartChecklist && !listMode) {
-      const items = detectChecklist(text);
-      if (items) out.push({ key: "list", icon: "list", label: `Make checklist (${items.length})`, why: "Looks like a list of tasks", run: () => { setText(items.join("\n")); setListMode(true); } });
-    }
-    if (settings.smartTags && extractTags(text).length === 0) {
-      const pool = [
-        ...data.messages.filter((m) => !m.deletedAt).map((m) => ({ id: m.id, text: messageText(m), tags: m.tags })),
-        ...data.cards.filter((c) => !c.deletedAt).map((c) => ({ id: c.id, text: cardText(c), tags: c.tags })),
-      ];
-      const t = suggestTag(text, pool);
-      if (t) out.push({ key: "tag", icon: "tag", label: `#${t.tag}`, why: `Suggested because it's similar to ${t.count} note${t.count > 1 ? "s" : ""} tagged #${t.tag}`, run: () => setText((x) => `${x.trimEnd()} #${t.tag}`) });
-    }
-    if (settings.smartDuplicates && !editing) {
-      const dup = findDuplicate(text, [
-        ...data.cards.filter((c) => !c.deletedAt).map((c) => ({ id: c.id, text: cardText(c) })),
-        ...data.messages.filter((m) => !m.deletedAt).map((m) => ({ id: m.id, text: messageText(m) })),
-      ]);
-      if (dup) out.push({ key: "dup", icon: "warn", label: "Near-duplicate", why: "You already have something very similar", run: () => {} });
-    }
-    return out.filter((s) => !dismissed.includes(s.key));
-  }, [text, smartOn, settings, data.messages, data.cards, remindAt, listMode, editing, dismissed]);
+  // [[wiki-links]] autocomplete
+  const wikiMatch = useMemo(() => {
+    const m = text.match(/\[\[([^\]]*)$/);
+    if (!m) return null;
+    const q = m[1].trim().toLowerCase();
+    const candidates = data.cards
+      .filter((c) => !c.deletedAt && !c.archived && c.title.trim())
+      .filter((c) => !q || c.title.toLowerCase().includes(q))
+      .slice(0, 5);
+    return { query: m[1], candidates };
+  }, [text, data.cards]);
 
-  const reset = () => {
-    setText(""); setListMode(false); setRemindAt(null); setImages([]); setDismissed([]);
-    if (listening) rec.current?.stop();
-    onDone();
-  };
-
-  const send = () => {
+  const send = async (opts?: { asCard?: boolean; openRemind?: boolean }) => {
     const body = text.trim();
-    if (!body && images.length === 0) return;
-    const items = listMode ? body.split("\n").map((l) => l.replace(/^\s*([-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean) : [];
-    if (editing) {
-      update("messages", editing.id, {
-        body: listMode ? "" : body, kind: listMode ? "checklist" : "text", tags: extractTags(body),
-        checklist: listMode ? items.map((t) => editing.checklist.find((c) => c.text === t) ?? { id: uid(), text: t, done: false }) : [],
-      });
-      toast("Updated");
-    } else {
-      const m = newMessage({
-        body: listMode ? "" : body, kind: listMode ? "checklist" : "text", tags: extractTags(body), images,
-        checklist: items.map((t) => ({ id: uid(), text: t, done: false })), replyTo: replyTo?.id ?? null,
-      });
-      add("messages", m);
-      if (remindAt) {
-        add("reminders", {
-          id: uid(), title: (listMode ? items[0] : body).slice(0, 80) || "Reminder", remindAt: remindAt.date.toISOString(), repeat: remindAt.repeat,
-          done: false, refType: "message", refId: m.id, createdAt: nowIso(), updatedAt: nowIso(),
+    if (!body && imgs.length === 0 && files.length === 0) return;
+    if (sending) return;
+    setSending(true);
+    try {
+      const checklistItems = listMode
+        ? body
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .map((t) => ({ id: uid(), text: t, done: false }))
+        : [];
+      const kind: Message["kind"] = checklistItems.length ? "checklist" : "text";
+
+      if (editing) {
+        update("messages", editing.id, {
+          body,
+          images: imgs,
+          files,
+          tags: [...new Set((body.match(/#([a-z0-9_-]+)/gi) ?? []).map((s) => s.slice(1).toLowerCase()))],
         });
-        toast(say("reminder", settings.chatter) || "Reminder set", { description: format(remindAt.date, "EEE d MMM, h:mm a") });
+        toast("Updated");
+        onDone();
+      } else {
+        const msg = newMessage({
+          body: listMode ? "" : body,
+          kind,
+          images: imgs,
+          files,
+          checklist: checklistItems,
+          color: settings.defaultColor,
+          replyTo: replyTo?.id ?? null,
+        });
+
+        if (opts?.asCard) {
+          const target = defaultTarget();
+          const card = newCard({
+            title: (body || checklistItems[0]?.text || files[0]?.name || "Note").split("\n")[0].slice(0, 48),
+            body: listMode ? "" : body,
+            checklist: checklistItems,
+            images: imgs,
+            files,
+            tags: msg.tags,
+            color: msg.color,
+            boardId: target.boardId,
+            columnId: target.columnId,
+            position: appendPosition(target.columnId),
+          });
+          add("cards", card);
+          msg.cardId = card.id;
+          add("messages", msg);
+          toast(say("card", settings.chatter) || "Card created", {
+            action: { label: "View", onClick: () => openCard(card.id) },
+          });
+        } else {
+          add("messages", msg);
+          if (opts?.openRemind) {
+            const when = detectedDate?.date ?? new Date(Date.now() + 3600_000);
+            const now = nowIso();
+            add("reminders", {
+              id: uid(),
+              title: body.slice(0, 60) || "Reminder",
+              remindAt: when.toISOString(),
+              repeat: "none",
+              done: false,
+              refType: "message",
+              refId: msg.id,
+              createdAt: now,
+              updatedAt: now,
+            });
+            toast(say("reminder", settings.chatter) || "Reminder set");
+          } else {
+            const line = say("saved", settings.chatter);
+            if (line) toast(line);
+          }
+        }
+        void haptic("light");
       }
+      setText("");
+      setImgs([]);
+      setFiles([]);
+      setListMode(false);
+      setDismissed(false);
+      setClipText(null);
+      onDone();
+    } finally {
+      setSending(false);
     }
-    haptic("light");
-    reset();
   };
 
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && settings.enterToSend && !e.shiftKey) { e.preventDefault(); send(); }
+  const storeImageDataUrl = async (rawDataUrl: string) => {
+    const thumb = await createThumbnailDataUrl(rawDataUrl, 320);
+    const ref = await saveMediaDataUrl(profileId, thumb || rawDataUrl);
+    setImgs((p) => [...p, ref]);
   };
 
-  const toggleMic = () => {
-    const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Ctor) return toast("Dictation isn't supported in this browser", { description: "Try Safari or Chrome." });
-    if (listening) { rec.current?.stop(); return; }
-    const r = new Ctor();
-    r.continuous = true; r.interimResults = true; r.lang = navigator.language || "en-US";
-    base.current = text ? text.trimEnd() + " " : "";
-    r.onresult = (e) => {
-      let t = "";
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      setText(base.current + t);
-    };
-    r.onend = () => setListening(false);
-    r.onerror = () => { setListening(false); toast.error("Microphone unavailable"); };
-    rec.current = r;
-    r.start();
-    setListening(true);
-    haptic("medium");
+  const onPickPhotos = async (fl: FileList | null) => {
+    if (!fl) return;
+    for (const f of Array.from(fl).slice(0, 6)) {
+      const dataUrl = await downscaleImage(f, 1400);
+      await storeImageDataUrl(dataUrl);
+    }
   };
 
-  const hasContent = text.trim().length > 0 || images.length > 0;
+  const onPickFiles = async (fl: FileList | null) => {
+    if (!fl) return;
+    for (const f of Array.from(fl).slice(0, 4)) {
+      if (f.size > 15 * 1024 * 1024) {
+        toast.error(`${f.name} is over 15 MB`);
+        continue;
+      }
+      const dataUrl = await readAsDataUrl(f);
+      const ref = await saveMediaDataUrl(profileId, dataUrl);
+      setFiles((prev) => [
+        ...prev,
+        { id: uid(), name: f.name, mime: f.type || "application/octet-stream", size: f.size, ref },
+      ]);
+    }
+  };
+
+  const takePhoto = async () => {
+    setAttachOpen(false);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const photo = await Camera.getPhoto({
+          quality: 85,
+          allowEditing: false,
+          resultType: CameraResultType.DataUrl,
+          source: CameraSource.Camera,
+        });
+        if (photo.dataUrl) await storeImageDataUrl(photo.dataUrl);
+      } else {
+        photoRef.current?.click();
+      }
+    } catch {
+      toast("Camera unavailable");
+    }
+  };
+
+  const applySlash = (cmd: (typeof SLASH_COMMANDS)[number]["cmd"]) => {
+    if (cmd === "/todo") {
+      setListMode(true);
+      setText("");
+    } else if (cmd === "/remind") {
+      setText("");
+      setRemOpen(true);
+    } else if (cmd === "/board") {
+      setText("");
+      toast("Tip: long-press Send to post straight as a card");
+    } else if (cmd === "/tag") {
+      setText("#");
+    }
+    inputRef.current?.focus();
+  };
+
+  const insertWikiLink = (title: string) => {
+    setText((prev) => prev.replace(/\[\[([^\]]*)$/, `[[${title}]] `));
+    inputRef.current?.focus();
+  };
+
+  const hasContent = text.trim().length > 0 || imgs.length > 0 || files.length > 0;
 
   return (
-    <section aria-label="Composer" className="composer-wrap fixed left-1/2 z-30 w-[min(100%,560px)] -translate-x-1/2 px-3">
-      {(suggestions.length > 0 || remindAt) && (
-        <div className="mb-2 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Smart suggestions" role="region">
-          {remindAt && (
-            <Chip color="blush" onClick={() => setRemindAt(null)} icon={<Bell size={14} />}>{format(remindAt.date, "EEE d, h:mm a")} <X size={12} /></Chip>
+    <div
+      className="fixed left-1/2 z-30 w-[min(100%,560px)] -translate-x-1/2 px-3"
+      style={{ bottom: "calc(92px + var(--safe-b))" }}
+    >
+      {/* Smart / clipboard / slash / wiki-link suggestions */}
+      {!dismissed && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+          {clipText && (
+            <Chip
+              color="butter"
+              icon={<Clipboard size={13} />}
+              onClick={() => {
+                setText((p) => (p ? `${p}\n${clipText}` : clipText));
+                setDismissedClip(clipText);
+                setClipText(null);
+              }}
+            >
+              Save copied text?
+            </Chip>
           )}
-          {suggestions.map((s) => (
-            <span key={s.key} className="flex flex-none items-center gap-1 rounded-full bg-[var(--paper)] py-0.5 pl-1 pr-1 shadow-[var(--shadow)]">
-              <Chip color={s.icon === "warn" ? "peach" : s.icon === "tag" ? "lilac" : "lime"} onClick={s.run} icon={s.icon === "bell" ? <Bell size={14} /> : s.icon === "list" ? <ListChecks size={14} /> : <Sparkles size={14} />}>{s.label}</Chip>
-              <button aria-label={`Dismiss: ${s.why ?? s.label}`} className="grid h-8 w-8 place-items-center rounded-full" onClick={() => setDismissed((d) => [...d, s.key])}><X size={14} /></button>
+          {slashMatches.map((c) => (
+            <Chip key={c.cmd} color="lilac" onClick={() => applySlash(c.cmd)}>
+              {c.cmd} · {c.hint}
+            </Chip>
+          ))}
+          {wikiMatch?.candidates.map((c) => (
+            <Chip key={c.id} color="sky" onClick={() => insertWikiLink(c.title)}>
+              [[{c.title.slice(0, 24)}]]
+            </Chip>
+          ))}
+          {detectedDate && (
+            <Chip
+              color="sky"
+              icon={<Bell size={13} />}
+              onClick={() => {
+                const now = nowIso();
+                add("reminders", {
+                  id: uid(),
+                  title: text.trim().slice(0, 60),
+                  remindAt: detectedDate.date.toISOString(),
+                  repeat: "none",
+                  done: false,
+                  refType: "message",
+                  refId: "",
+                  createdAt: now,
+                  updatedAt: now,
+                });
+                toast(say("reminder", settings.chatter) || "Reminder set");
+                setDismissed(true);
+              }}
+            >
+              Remind {detectedDate.label}
+            </Chip>
+          )}
+          {tagSuggestion && (
+            <Chip
+              color="lilac"
+              icon={<Sparkles size={12} />}
+              onClick={() => setText((p) => `${p.trim()} #${tagSuggestion.tag}`)}
+            >
+              +{tagSuggestion.tag}
+            </Chip>
+          )}
+          {canList && (
+            <Chip color="mint" icon={<CheckSquare size={12} />} onClick={() => setListMode(true)}>
+              Turn into checklist
+            </Chip>
+          )}
+        </div>
+      )}
+
+      {(replyTo || editing) && (
+        <div className="mb-1.5 flex items-center justify-between rounded-2xl bg-[var(--card)] px-3 py-1.5 text-sm shadow">
+          <span className="truncate font-bold text-ink2">
+            {editing ? "Editing note" : `Replying to: ${replyTo?.body.slice(0, 40) || "note"}`}
+          </span>
+          <button aria-label="Cancel" onClick={onDone} className="p-1">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {(imgs.length > 0 || files.length > 0) && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-2 px-1">
+          {imgs.map((s, i) => (
+            <div key={`img-${i}`} className="relative h-14 w-14 overflow-hidden rounded-2xl border-2 border-white shadow">
+              <MediaImage src={s} alt="" loading="eager" className="h-full w-full object-cover" />
+              <button
+                aria-label="Remove image"
+                onClick={() => setImgs((p) => p.filter((_, j) => j !== i))}
+                className="absolute right-0.5 top-0.5 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          {files.map((f, i) => (
+            <span key={f.id} className="chip c-sky">
+              <FileText size={13} />
+              <span className="max-w-[120px] truncate">{f.name}</span>
+              <button aria-label={`Remove ${f.name}`} onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}>
+                <X size={12} />
+              </button>
             </span>
           ))}
         </div>
       )}
-      {suggestions[0]?.why && <p className="caption mb-1 pl-2">{suggestions[0].why}</p>}
-      {(replyTo || editing) && (
-        <div className="mb-1 flex items-center gap-2 rounded-2xl px-3 py-1 text-sm font-bold s-sky">
-          <CornerUpLeft size={14} /> <span className="flex-1 truncate">{editing ? "Editing message" : `Replying: ${replyTo?.body.slice(0, 40)}`}</span>
-          <button aria-label="Cancel" className="grid h-9 w-9 place-items-center" onClick={reset}><X size={16} /></button>
-        </div>
-      )}
-      {images.length > 0 && (
-        <div className="mb-2 flex gap-2">
-          {images.map((src, i) => (
-            <div key={i} className="relative h-16 w-16 overflow-hidden rounded-2xl">
-              <img src={src} alt="Attachment preview" className="h-full w-full object-cover" />
-              <button aria-label="Remove" className="absolute right-0.5 top-0.5 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white" onClick={() => setImages(images.filter((_, j) => j !== i))}><X size={12} /></button>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="flex items-end gap-1 rounded-[30px] bg-[var(--paper)] p-1.5 shadow-[var(--shadow)]">
-        <IconButton label="Attach photo" onClick={() => fileRef.current?.click()}><ImagePlus size={20} /></IconButton>
-        <input ref={fileRef} type="file" accept="image/*" capture={undefined} hidden multiple onChange={async (e) => {
-          const files = Array.from(e.target.files ?? []);
-          const out: string[] = [];
-          for (const f of files) out.push(await downscaleImage(f, settings.imageMax));
-          setImages((x) => [...x, ...out]);
-          e.target.value = "";
-        }} />
-        <textarea ref={ref} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
-          onFocus={() => (document.documentElement.dataset.kb = "1")}
-          onBlur={() => setTimeout(() => { if (document.activeElement !== ref.current) delete document.documentElement.dataset.kb; }, 150)}
-          aria-label="Message" placeholder={listMode ? "One item per line…" : "Type anything…"}
-          className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 outline-none placeholder:text-[var(--ink-3)]" />
-        <IconButton label={listMode ? "Checklist mode on" : "Checklist mode"} aria-pressed={listMode} className={listMode ? "!bg-[var(--lime)] !text-black" : ""} onClick={() => setListMode(!listMode)}><ListChecks size={20} /></IconButton>
-        <IconButton label="Reminder" className={remindAt ? "!bg-[var(--blush)] !text-black" : ""} onClick={() => setRemOpen(true)}><Bell size={20} /></IconButton>
-        {hasContent ? (
-          <IconButton label={editing ? "Save" : "Send"} solid onClick={send}>{editing ? <Check size={20} /> : <Send size={20} />}</IconButton>
-        ) : (
-          <IconButton label={listening ? "Stop dictation" : "Dictate"} aria-pressed={listening} solid={listening} onClick={toggleMic} className={listening ? "!bg-[var(--danger)] !text-white pulse-ring" : ""}><Mic size={20} /></IconButton>
-        )}
+
+      <div className="flex items-end gap-1.5 rounded-[28px] border border-[var(--hair)] bg-[var(--card)] p-1.5 shadow-[var(--shadow)]">
+        <IconButton label="Add attachment or tool" onClick={() => setAttachOpen(true)}>
+          <Plus size={20} />
+        </IconButton>
+        <input
+          ref={photoRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            void onPickPhotos(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            void onPickFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onFocus={() => void checkClipboard()}
+          onChange={(e) => {
+            setText(e.target.value);
+            setDismissed(false);
+          }}
+          onPaste={(e) => {
+            const img = Array.from(e.clipboardData.items).find((it) => it.type.startsWith("image/"));
+            const f = img?.getAsFile();
+            if (f) {
+              e.preventDefault();
+              void downscaleImage(f, 1400).then((d) => storeImageDataUrl(d));
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && settings.enterToSend) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={listMode ? "One item per line…" : "Write anything… (/ for commands)"}
+          aria-label="Write a note"
+          className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] outline-none placeholder:text-ink2"
+        />
+
+        <IconButton
+          label={listMode ? "Plain text" : "Checklist"}
+          onClick={() => setListMode((v) => !v)}
+          className={listMode ? "!bg-[var(--mint)] !text-black" : ""}
+        >
+          <CheckSquare size={18} />
+        </IconButton>
+
+        <IconButton
+          label="Send"
+          solid
+          disabled={!hasContent || sending}
+          onPointerDown={() => {
+            if (!hasContent) return;
+            longPressedRef.current = false;
+            sendPressTimer.current = setTimeout(() => {
+              longPressedRef.current = true;
+              void haptic("medium");
+              setSendMenuOpen(true);
+            }, 450);
+          }}
+          onPointerUp={() => {
+            if (sendPressTimer.current) {
+              clearTimeout(sendPressTimer.current);
+              sendPressTimer.current = null;
+            }
+          }}
+          onPointerLeave={() => {
+            if (sendPressTimer.current) {
+              clearTimeout(sendPressTimer.current);
+              sendPressTimer.current = null;
+            }
+          }}
+          onClick={() => {
+            if (longPressedRef.current) {
+              longPressedRef.current = false;
+              return;
+            }
+            void send();
+          }}
+        >
+          <ArrowUp size={20} />
+        </IconButton>
       </div>
-      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} onPick={(date, repeat) => setRemindAt({ date, repeat })} />
-    </section>
+
+      <Sheet open={attachOpen} onClose={() => setAttachOpen(false)} title="Attach or insert">
+        <div className="grid grid-cols-3 gap-2.5">
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => void takePhoto()}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-butter"><CameraIcon size={20} /></span>
+            Camera
+          </button>
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => {
+              setAttachOpen(false);
+              photoRef.current?.click();
+            }}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-blush"><ImagePlus size={20} /></span>
+            Photos
+          </button>
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => {
+              setAttachOpen(false);
+              fileRef.current?.click();
+            }}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-sky"><FileText size={20} /></span>
+            File
+          </button>
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => {
+              setAttachOpen(false);
+              setListMode(true);
+              inputRef.current?.focus();
+            }}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-mint"><CheckSquare size={20} /></span>
+            Checklist
+          </button>
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => {
+              setAttachOpen(false);
+              setRemOpen(true);
+            }}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-lilac"><Bell size={20} /></span>
+            Reminder
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={sendMenuOpen} onClose={() => setSendMenuOpen(false)} title="Send options">
+        <div className="flex flex-col gap-2">
+          <button
+            className="surface flex min-h-14 items-center gap-3 px-4 font-bold"
+            onClick={() => {
+              setSendMenuOpen(false);
+              void send({ asCard: true });
+            }}
+          >
+            <Layers size={18} /> Send as board card
+          </button>
+          <button
+            className="surface flex min-h-14 items-center gap-3 px-4 font-bold"
+            onClick={() => {
+              setSendMenuOpen(false);
+              void send({ openRemind: true });
+            }}
+          >
+            <Bell size={18} /> Send + remind
+          </button>
+        </div>
+      </Sheet>
+
+      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} title={text.trim() || "Reminder"} refType="message" refId="" />
+    </div>
   );
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result ?? ""));
+    fr.onerror = () => rej(fr.error ?? new Error("File read failed"));
+    fr.readAsDataURL(file);
+  });
+}
+
+function downscaleImage(file: File, maxDim: number): Promise<string> {
+  return new Promise((res) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.src = url;
+  });
 }

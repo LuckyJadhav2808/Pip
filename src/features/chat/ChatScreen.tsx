@@ -3,12 +3,13 @@ import { Link } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { format, isSameDay } from "date-fns";
 import { toast } from "sonner";
-import { ArrowDown, LayoutGrid, Layers, Menu, Search, Sparkles, Trash2, X, Pin } from "lucide-react";
+import { ArrowDown, Inbox, LayoutGrid, Layers, Menu, Search, Sparkles, Trash2, X, Pin } from "lucide-react";
 import { archiveItem, appendPosition, newCard, useApp } from "@/lib/store";
 import { Sky } from "@/components/Sky";
 import { MyPip } from "@/components/Pip";
 import { Chip, EmptyState, IconButton } from "@/components/ui";
 import { dayLabel, greeting } from "@/lib/utils";
+import { messageText, smartRank } from "@/lib/smart";
 import type { Message } from "@/lib/types";
 import { Bubble } from "./Bubble";
 import { Composer } from "./Composer";
@@ -16,11 +17,13 @@ import { MessageMenu, convertWithToast, defaultTarget } from "./MessageMenu";
 import { Drawer, TidySheet } from "./Extras";
 import { say } from "@/copy/pip";
 
-const FILTERS = ["all", "photos", "lists", "reminders", "pinned"] as const;
+const FILTERS = ["all", "inbox", "photos", "lists", "reminders", "pinned"] as const;
 
 export function ChatScreen() {
   const { data, settings, selecting, selected, clearSelection, update, add, openCard } = useApp();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatQuery, setChatQuery] = useState("");
   const [menu, setMenu] = useState<Message | null>(null);
   const [reply, setReply] = useState<Message | null>(null);
   const [edit, setEdit] = useState<Message | null>(null);
@@ -35,9 +38,31 @@ export function ChatScreen() {
     [data.messages],
   );
   const remindedIds = useMemo(() => new Set(data.reminders.filter((r) => !r.done && r.refType === "message").map((r) => r.refId)), [data.reminders]);
-  const list = useMemo(() => all.filter((m) =>
-    filter === "all" ? true : filter === "photos" ? m.images.length > 0 : filter === "lists" ? m.kind === "checklist" : filter === "pinned" ? m.pinned : remindedIds.has(m.id)),
-  [all, filter, remindedIds]);
+  const list = useMemo(() => {
+    const base = all.filter((m) =>
+      filter === "all"
+        ? true
+        : filter === "inbox"
+          ? !m.cardId && !m.pinned
+          : filter === "photos"
+            ? m.images.length > 0
+            : filter === "lists"
+              ? m.kind === "checklist"
+              : filter === "pinned"
+                ? m.pinned
+                : remindedIds.has(m.id),
+    );
+    const q = chatQuery.trim();
+    if (!q) return base;
+    const ranked = settings.smart
+      ? smartRank(
+          q,
+          base.map((m) => ({ id: m.id, text: messageText(m) })),
+        )
+      : [];
+    const hitIds = new Set(ranked.map((r) => r.item.id));
+    return base.filter((m) => hitIds.has(m.id) || messageText(m).toLowerCase().includes(q.toLowerCase()));
+  }, [all, filter, remindedIds, chatQuery, settings.smart]);
   const pinned = all.filter((m) => m.pinned);
   const loose = all.filter((m) => !m.cardId && !m.pinned).length;
 
@@ -106,9 +131,26 @@ export function ChatScreen() {
         <div className="flex items-start justify-between">
           <IconButton label="Open menu" onClick={() => setDrawer(true)}><Menu /></IconButton>
           <div className="flex gap-2">
-            <Link to="/search" className="icon-btn" aria-label="Search"><Search /></Link>
+            <IconButton label="Search in chat" onClick={() => { setChatSearchOpen((v) => !v); if (chatSearchOpen) setChatQuery(""); }}><Search /></IconButton>
+            <Link to="/search" className="icon-btn" aria-label="Global search"><Sparkles size={18} /></Link>
           </div>
         </div>
+        {chatSearchOpen && (
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              type="search"
+              className="input !min-h-11 flex-1"
+              placeholder="Search messages in chat…"
+              value={chatQuery}
+              onChange={(e) => setChatQuery(e.target.value)}
+              aria-label="Search in chat"
+              autoFocus
+            />
+            {chatQuery && (
+              <IconButton label="Clear chat search" onClick={() => setChatQuery("")}><X size={16} /></IconButton>
+            )}
+          </div>
+        )}
         <div className="mt-3 flex items-end justify-between">
           <div>
             <p className="overline" style={{ color: "var(--ink-2)" }}>Chat</p>
@@ -117,7 +159,11 @@ export function ChatScreen() {
           <MyPip size={72} mood={all.length ? "happy" : "sleepy"} className="-mb-2" />
         </div>
         <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter messages">
-          {FILTERS.map((f) => <Chip key={f} on={filter === f} onClick={() => setFilter(f)}>{f === "all" ? "All" : f[0].toUpperCase() + f.slice(1)}</Chip>)}
+          {FILTERS.map((f) => (
+            <Chip key={f} on={filter === f} onClick={() => setFilter(f)} icon={f === "inbox" ? <Inbox size={13} /> : undefined}>
+              {f === "all" ? "All" : f === "inbox" ? `Inbox${loose ? ` (${loose})` : ""}` : f[0].toUpperCase() + f.slice(1)}
+            </Chip>
+          ))}
           {settings.smart && settings.smartTidy && loose >= 3 && <Chip color="lime" onClick={() => setTidy(true)} icon={<Sparkles size={14} />}>Tidy up</Chip>}
         </div>
       </header>
@@ -134,7 +180,11 @@ export function ChatScreen() {
 
       <main ref={listRef} className="relative z-10 flex flex-col gap-2.5 px-4 pb-64 pt-4" aria-live="polite">
         {list.length === 0 && (
-          <EmptyState mood="sleepy" title={filter === "all" ? "Nothing yet" : "No matches"} body={filter === "all" ? say("emptyChat", settings.chatter) : "Try another filter."} />
+          filter === "inbox" && !chatQuery ? (
+            <EmptyState mood="party" title="Inbox zero!" body="Everything is sorted into cards or archived. Nice work!" />
+          ) : (
+            <EmptyState mood="sleepy" title={filter === "all" && !chatQuery ? "Nothing yet" : "No matches"} body={filter === "all" && !chatQuery ? say("emptyChat", settings.chatter) : "Try another filter or search."} />
+          )
         )}
         {virtualize ? (
           <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>

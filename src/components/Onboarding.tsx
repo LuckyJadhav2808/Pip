@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { Camera as CapCamera } from "@capacitor/camera";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { Bell, Camera, Mic, ShieldCheck, Sparkles, Lock } from "lucide-react";
+import { Bell, Camera, ShieldCheck, Sparkles, Lock } from "lucide-react";
 import { useApp, seedWelcome } from "@/lib/store";
 import { Button, Chip, Toggle } from "./ui";
 import { Pip } from "./Pip";
@@ -55,27 +56,17 @@ export function Onboarding() {
       body: "Needed only when you attach a picture. Pip will ask again at that moment.",
       ask: async () => {
         try {
-          if (navigator.mediaDevices?.getUserMedia) {
+          if (Capacitor.isNativePlatform()) {
+            const res = await CapCamera.requestPermissions({ permissions: ["camera", "photos"] });
+            if (res.camera === "denied" && res.photos === "denied") {
+              toast("Camera permission not granted. You can allow it later when attaching photos.");
+            }
+          } else if (navigator.mediaDevices?.getUserMedia) {
             const s = await navigator.mediaDevices.getUserMedia({ video: true });
             s.getTracks().forEach((t) => t.stop());
           }
         } catch {
           toast("Camera permission not granted. You can allow it later when attaching photos.");
-        }
-      },
-    },
-    {
-      icon: Mic,
-      title: "Voice notes",
-      body: "Hold the mic to dictate. Speech is turned into text on your device when supported.",
-      ask: async () => {
-        try {
-          if (navigator.mediaDevices?.getUserMedia) {
-            const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-            s.getTracks().forEach((t) => t.stop());
-          }
-        } catch {
-          toast("Microphone permission not granted. You can allow it later in device settings.");
         }
       },
     },
@@ -156,8 +147,8 @@ export function Onboarding() {
               {(() => { const P = perms[perm]; return (<><span className="grid h-14 w-14 place-items-center rounded-2xl c-butter"><P.icon /></span><h1 className="h1">{P.title}</h1><p className="max-w-[28ch] text-ink2">{P.body}</p></>); })()}
             </div>
             <div className="flex items-center justify-between">
-              <button className="link-btn" onClick={() => (perm < 3 ? setPerm(perm + 1) : setStep("smart"))}>Skip</button>
-              <Button onClick={async () => { await perms[perm].ask(); if (perm < 3) setPerm(perm + 1); else setStep("smart"); }}>{perm === 3 ? "Okay" : "Allow"}</Button>
+              <button className="link-btn" onClick={() => (perm < perms.length - 1 ? setPerm(perm + 1) : setStep("smart"))}>Skip</button>
+              <Button onClick={async () => { await perms[perm].ask(); if (perm < perms.length - 1) setPerm(perm + 1); else setStep("smart"); }}>{perm === perms.length - 1 ? "Okay" : "Allow"}</Button>
             </div>
           </motion.section>
         )}

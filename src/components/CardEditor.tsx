@@ -6,8 +6,11 @@ import { Archive, Bold, Bell, Copy, Eye, ImagePlus, Italic, Link2, List, Plus, S
 import { useApp, archiveItem, boardColumns, duplicateCard, moveCardTo, softDelete } from "@/lib/store";
 import { Button, Checkbox, Chip, ColorPicker, IconButton, ProgressRing, Sheet } from "./ui";
 import { Markdown } from "./Markdown";
+import { MediaImage } from "./MediaImage";
+import { Lightbox } from "./Lightbox";
 import { ShareSheet } from "./ShareSheet";
 import { ReminderSheet } from "./ReminderSheet";
+import { createThumbnailDataUrl, saveMediaDataUrl } from "@/data/media";
 import { cardText, related } from "@/lib/smart";
 import { downscaleImage, nowIso, uid } from "@/lib/utils";
 import { say } from "@/copy/pip";
@@ -21,10 +24,11 @@ export function CardEditorHost() {
 }
 
 function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; onClose: () => void }) {
-  const { data, update, settings, openCard } = useApp();
+  const { data, update, settings, openCard, profileId } = useApp();
   const [title, setTitle] = useState(card?.title ?? "");
   const [body, setBody] = useState(card?.body ?? "");
   const [preview, setPreview] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [tagInput, setTagInput] = useState("");
   const [newItem, setNewItem] = useState("");
   const [share, setShare] = useState(false);
@@ -48,6 +52,19 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
     const pool = data.cards.filter((c) => !c.deletedAt).map((c) => ({ id: c.id, text: cardText(c) }));
     return related(card.id, cardText(card), pool, 3);
   }, [card, data.cards, settings.smart, settings.smartRelated]);
+
+  const backlinks = useMemo(() => {
+    const t = card?.title.trim().toLowerCase();
+    if (!t) return [];
+    const needle = `[[${t}]]`;
+    const cards = data.cards
+      .filter((c) => !c.deletedAt && c.id !== card!.id && c.body.toLowerCase().includes(needle))
+      .map((c) => ({ id: c.id, label: c.title || "Untitled card", kind: "card" as const }));
+    const msgs = data.messages
+      .filter((m) => !m.deletedAt && m.body.toLowerCase().includes(needle))
+      .map((m) => ({ id: m.id, label: m.body.slice(0, 40), kind: "message" as const }));
+    return [...cards, ...msgs];
+  }, [card, data.cards, data.messages]);
 
   if (!card) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
 
@@ -77,7 +94,13 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
   };
   const addImages = async (files: FileList | File[]) => {
     const imgs: string[] = [];
-    for (const f of Array.from(files)) if (f.type.startsWith("image/")) imgs.push(await downscaleImage(f, settings.imageMax));
+    for (const f of Array.from(files)) {
+      if (f.type.startsWith("image/")) {
+        const raw = await downscaleImage(f, settings.imageMax);
+        const thumb = await createThumbnailDataUrl(raw, 320);
+        imgs.push(await saveMediaDataUrl(profileId, thumb || raw));
+      }
+    }
     if (imgs.length) patch({ images: [...card.images, ...imgs] });
   };
   const addTag = () => {
@@ -112,7 +135,20 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
             </div>
             <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => e.target.files && addImages(e.target.files)} />
             {preview && settings.markdown ? (
-              <div className={`min-h-28 rounded-[20px] p-4 s-${card.color}`}><Markdown text={body || "Nothing here yet."} /></div>
+              <div className={`min-h-28 rounded-[20px] p-4 s-${card.color}`}>
+                <Markdown
+                  text={body || "Nothing here yet."}
+                  onWikiLink={(targetTitle) => {
+                    const found = data.cards.find((c) => !c.deletedAt && c.title.trim().toLowerCase() === targetTitle.toLowerCase());
+                    if (found) {
+                      close();
+                      setTimeout(() => openCard(found.id), 350);
+                    } else {
+                      toast(`No card named "${targetTitle}"`);
+                    }
+                  }}
+                />
+              </div>
             ) : (
               <textarea ref={bodyRef} className="input min-h-32" placeholder="Add details. Markdown works: **bold**, *italic*, - lists" value={body} onChange={(e) => setBody(e.target.value)}
                 onPaste={(e) => { const files = Array.from(e.clipboardData.files); if (files.length) { e.preventDefault(); void addImages(files); } }} aria-label="Details" />
@@ -123,7 +159,9 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
             <div className="grid grid-cols-3 gap-2">
               {card.images.map((src, i) => (
                 <div key={i} className="relative aspect-square overflow-hidden rounded-[20px]">
-                  <img src={src} alt={`Attachment ${i + 1}`} className="h-full w-full object-cover" />
+                  <button type="button" className="h-full w-full p-0" onClick={() => setLightboxIdx(i)} aria-label={`View attachment ${i + 1}`}>
+                    <MediaImage src={src} alt={`Attachment ${i + 1}`} className="h-full w-full object-cover" />
+                  </button>
                   <button aria-label="Remove image" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white" onClick={() => patch({ images: card.images.filter((_, j) => j !== i) })}><X size={16} /></button>
                 </div>
               ))}
@@ -180,6 +218,22 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
               </select></label>
           </section>
 
+          {backlinks.length > 0 && (
+            <section aria-label="Backlinks" className="rounded-[24px] p-4 s-sky">
+              <p className="overline mb-2">Backlinks</p>
+              <div className="flex flex-col gap-1">
+                {backlinks.map((b) =>
+                  b.kind === "card" ? (
+                    <button key={b.id} className="min-h-11 text-left font-bold underline" onClick={() => { close(); setTimeout(() => openCard(b.id), 350); }}>
+                      {b.label}
+                    </button>
+                  ) : (
+                    <p key={b.id} className="py-1 text-sm font-semibold text-ink2">Chat: {b.label}</p>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
           {relatedCards.length > 0 && (
             <section aria-label="Related" className="rounded-[24px] p-4 s-mint">
               <p className="overline mb-2">Related · similar wording</p>
@@ -204,6 +258,13 @@ function CardEditorSheet({ card, open, onClose }: { card?: Card; open: boolean; 
       </Sheet>
       <ShareSheet open={share} onClose={() => setShare(false)} title={card.title} body={card.body || card.checklist.map((c) => `${c.done ? "✓" : "○"} ${c.text}`).join("\n")} />
       <ReminderSheet open={rem} onClose={() => setRem(false)} title={card.title} refType="card" refId={card.id} />
+      <Lightbox
+        images={card.images}
+        index={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={setLightboxIdx}
+        onDelete={(idx) => patch({ images: card.images.filter((_, j) => j !== idx) })}
+      />
     </>
   );
 }
