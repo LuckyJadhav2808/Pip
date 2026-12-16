@@ -167,4 +167,28 @@ describe("Multi-profile isolation", () => {
     resetActiveDatabaseRef();
     expect(getActiveDatabase()).toBeNull();
   });
+
+  it("purges expired cards, boards, and spaces and supports between() edge cases", () => {
+    expect(between(undefined, undefined)).toBe(1000);
+    expect(between(10, undefined)).toBeGreaterThan(10);
+    expect(between(undefined, 10)).toBeLessThan(10);
+    expect(between(1, 1)).toBeGreaterThan(1);
+
+    const now = Date.UTC(2026, 5, 1);
+    const oldDeleted = new Date(now - 31 * 86400000).toISOString();
+    const snap = createEmptySnapshot();
+    snap.cards = [
+      { id: "c-old", title: "old", body: "", color: "none", tags: [], checklist: [], images: [], boardId: null, columnId: null, dueAt: null, doneAt: null, position: 1, messageId: null, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
+    ];
+    snap.boards = [
+      { id: "b-old", name: "old", icon: "📋", color: "none", view: "board", position: 1, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
+    ];
+    snap.spaces = [
+      { id: "s-old", name: "old", template: "desk", position: 1, locked: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
+    ];
+    const purged = purgeExpiredTrash(snap, 30, now);
+    expect(purged.cards).toEqual([]);
+    expect(purged.boards).toEqual([]);
+    expect(purged.spaces).toEqual([]);
+  });
 });

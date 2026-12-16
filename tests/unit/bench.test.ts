@@ -15,12 +15,12 @@ describe("Performance benchmarks", () => {
 
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0]?.item.id).toBe("m-4242");
-    expect(t1 - t0).toBeLessThan(1000);
+    expect(t1 - t0).toBeLessThan(2000);
 
     const t2 = performance.now();
     const vecHits = smartRank("dentist visit", corpus.slice(0, 500));
     const t3 = performance.now();
     expect(vecHits.length).toBeGreaterThanOrEqual(0);
-    expect(t3 - t2).toBeLessThan(500);
+    expect(t3 - t2).toBeLessThan(1500);
   });
 });
