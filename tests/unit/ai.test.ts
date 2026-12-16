@@ -103,5 +103,35 @@ describe("Lightweight AI & Search", () => {
       throw new Error("should not re-embed unchanged text");
     });
     expect(second["1"].vector).toEqual(first["1"].vector);
+
+    const OrigWorker = globalThis.Worker;
+    class MockWorker {
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      postMessage(data: { items: { id: string; text: string }[] }) {
+        setTimeout(() => {
+          this.onmessage?.({
+            data: {
+              type: "reindexed",
+              records: data.items.map((it) => ({
+                id: it.id,
+                modelVersion: BUILTIN_MODEL_VERSION,
+                textHash: fastTextHash(it.text),
+                vector: [1, 0],
+              })),
+            },
+          } as MessageEvent);
+        }, 0);
+      }
+      terminate() {}
+    }
+    globalThis.Worker = MockWorker as unknown as typeof Worker;
+    try {
+      const big = Array.from({ length: 505 }, (_, i) => ({ id: `b${i}`, text: `item ${i}` }));
+      const res = await reindexVectors(big, {}, BUILTIN_MODEL_VERSION, embed);
+      expect(Object.keys(res)).toHaveLength(505);
+    } finally {
+      globalThis.Worker = OrigWorker;
+    }
   });
 });

@@ -190,5 +190,24 @@ describe("Multi-profile isolation", () => {
     expect(purged.cards).toEqual([]);
     expect(purged.boards).toEqual([]);
     expect(purged.spaces).toEqual([]);
+
+    const richV1 = {
+      schemaVersion: 1,
+      boards: [{ id: "b1", name: "B", color: "butter", template: "kanban", position: 1, archived: false, deletedAt: null, createdAt: oldDeleted, updatedAt: oldDeleted }],
+      columns: [{ id: "col1", boardId: "b1", name: "Todo", position: 1, deletedAt: null, createdAt: oldDeleted, updatedAt: oldDeleted }],
+      cards: [{ id: "c1", title: "C", body: "", color: "none", tags: [], checklist: [], images: [], boardId: "b1", columnId: "col1", dueAt: null, doneAt: null, position: 1, messageId: null, archived: false, deletedAt: null, createdAt: oldDeleted, updatedAt: oldDeleted }],
+      spaces: [{ id: "s1", name: "Desk", template: "desk", position: 1, deletedAt: null, createdAt: oldDeleted, updatedAt: oldDeleted }],
+      spaceItems: [{ id: "si1", spaceId: "s1", kind: "note", text: "Hi", color: "butter", x: 0, y: 0, z: 1, rot: 0, scale: 1, cardId: null, linksTo: [], createdAt: oldDeleted, updatedAt: oldDeleted }],
+      reminders: [{ id: "r1", title: "R", remindAt: oldDeleted, repeat: "none", done: false, refType: null, refId: null, createdAt: oldDeleted, updatedAt: oldDeleted }],
+      tags: [{ id: "t1", name: "work", color: "sky", createdAt: oldDeleted, updatedAt: oldDeleted }],
+      plan: { "2026-01-01": { date: "2026-01-01", priorities: [{ id: "p1", title: "P", done: false }], wrapped: false } },
+      focus: [{ id: "f1", minutes: 25, completed: true, createdAt: oldDeleted }],
+    };
+    const mRich = migrateSnapshot(richV1);
+    expect(mRich.boards).toHaveLength(1);
+    expect(mRich.cards[0].files).toEqual([]);
+    expect(mRich.spaces[0].locked).toBe(false);
+    expect(mRich.plan["2026-01-01"].priorities).toHaveLength(1);
+    expect(mRich.focus).toHaveLength(1);
   });
 });
