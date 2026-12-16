@@ -1,0 +1,204 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { format, isSameDay } from "date-fns";
+import { toast } from "sonner";
+import { ArrowDown, LayoutGrid, Layers, Menu, Search, Sparkles, Trash2, X, Pin } from "lucide-react";
+import { archiveItem, appendPosition, newCard, useApp } from "@/lib/store";
+import { Sky } from "@/components/Sky";
+import { MyPip } from "@/components/Pip";
+import { Chip, EmptyState, IconButton } from "@/components/ui";
+import { dayLabel, greeting } from "@/lib/utils";
+import type { Message } from "@/lib/types";
+import { Bubble } from "./Bubble";
+import { Composer } from "./Composer";
+import { MessageMenu, convertWithToast, defaultTarget } from "./MessageMenu";
+import { Drawer, TidySheet } from "./Extras";
+import { say } from "@/copy/pip";
+
+const FILTERS = ["all", "photos", "lists", "reminders", "pinned"] as const;
+
+export function ChatScreen() {
+  const { data, settings, selecting, selected, clearSelection, update, add, openCard } = useApp();
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [menu, setMenu] = useState<Message | null>(null);
+  const [reply, setReply] = useState<Message | null>(null);
+  const [edit, setEdit] = useState<Message | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [tidy, setTidy] = useState(false);
+  const [atBottom, setAtBottom] = useState(true);
+  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+
+  const all = useMemo(
+    () => data.messages.filter((m) => !m.deletedAt && !m.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    [data.messages],
+  );
+  const remindedIds = useMemo(() => new Set(data.reminders.filter((r) => !r.done && r.refType === "message").map((r) => r.refId)), [data.reminders]);
+  const list = useMemo(() => all.filter((m) =>
+    filter === "all" ? true : filter === "photos" ? m.images.length > 0 : filter === "lists" ? m.kind === "checklist" : filter === "pinned" ? m.pinned : remindedIds.has(m.id)),
+  [all, filter, remindedIds]);
+  const pinned = all.filter((m) => m.pinned);
+  const loose = all.filter((m) => !m.cardId && !m.pinned).length;
+
+  // auto-archive done cards
+  useEffect(() => {
+    if (!settings.autoArchiveDays) return;
+    const cutoff = Date.now() - settings.autoArchiveDays * 86400000;
+    data.cards.forEach((c) => { if (c.doneAt && !c.archived && !c.deletedAt && new Date(c.doneAt).getTime() < cutoff) update("cards", c.id, { archived: true }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.autoArchiveDays]);
+
+  const last = list[list.length - 1]?.id;
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [last, filter]);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("m");
+    if (id) setTimeout(() => document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 400);
+  }, []);
+  useEffect(() => {
+    const on = () => setAtBottom(window.innerHeight + window.scrollY >= document.body.scrollHeight - 240);
+    window.addEventListener("scroll", on, { passive: true });
+    on();
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  const virtualize = list.length > 60;
+  const virtualizer = useWindowVirtualizer({
+    count: virtualize ? list.length : 0,
+    estimateSize: () => 88,
+    overscan: 10,
+  });
+
+  const sel = selected.map((id) => all.find((m) => m.id === id)).filter((m): m is Message => !!m);
+  const makeOne = () => {
+    if (!sel.length) return;
+    const t = defaultTarget();
+    const first = sel[0];
+    const card = newCard({
+      title: (first.body || first.checklist[0]?.text || "Notes").split("\n")[0].slice(0, 48),
+      body: sel.map((m) => m.body).filter(Boolean).join("\n\n"), checklist: sel.flatMap((m) => m.checklist), images: sel.flatMap((m) => m.images),
+      tags: [...new Set(sel.flatMap((m) => m.tags))], boardId: t.boardId, columnId: t.columnId, position: appendPosition(t.columnId),
+    });
+    add("cards", card);
+    sel.forEach((m) => update("messages", m.id, { cardId: card.id }));
+    toast(say("card", settings.chatter) || "Card created", { action: { label: "View", onClick: () => openCard(card.id) } });
+    clearSelection();
+  };
+  const makeMany = () => {
+    const t = defaultTarget();
+    sel.forEach((m) => convertWithToast(m, t.boardId, t.columnId));
+    clearSelection();
+  };
+  const delSelected = () => {
+    const ids = sel.map((m) => m.id);
+    const now = new Date().toISOString();
+    ids.forEach((id) => update("messages", id, { deletedAt: now }));
+    toast(`${ids.length} deleted`, { action: { label: "Undo", onClick: () => ids.forEach((id) => update("messages", id, { deletedAt: null })) } });
+    clearSelection();
+  };
+
+  return (
+    <div className="relative">
+      <Sky />
+      <header className="relative z-10 px-4 pt-[calc(var(--safe-t)+14px)]">
+        <div className="flex items-start justify-between">
+          <IconButton label="Open menu" onClick={() => setDrawer(true)}><Menu /></IconButton>
+          <div className="flex gap-2">
+            <Link to="/search" className="icon-btn" aria-label="Search"><Search /></Link>
+          </div>
+        </div>
+        <div className="mt-3 flex items-end justify-between">
+          <div>
+            <p className="overline" style={{ color: "var(--ink-2)" }}>Chat</p>
+            <h1 className="h-display">{greeting(settings.nickname)}</h1>
+          </div>
+          <MyPip size={72} mood={all.length ? "happy" : "sleepy"} className="-mb-2" />
+        </div>
+        <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter messages">
+          {FILTERS.map((f) => <Chip key={f} on={filter === f} onClick={() => setFilter(f)}>{f === "all" ? "All" : f[0].toUpperCase() + f.slice(1)}</Chip>)}
+          {settings.smart && settings.smartTidy && loose >= 3 && <Chip color="lime" onClick={() => setTidy(true)} icon={<Sparkles size={14} />}>Tidy up</Chip>}
+        </div>
+      </header>
+
+      {pinned.length > 0 && filter !== "pinned" && (
+        <div className="no-scrollbar relative z-10 mt-3 flex gap-2 overflow-x-auto px-4" aria-label="Pinned">
+          {pinned.map((m) => (
+            <button key={m.id} onClick={() => setMenu(m)} className={`flex min-h-11 max-w-[220px] flex-none items-center gap-1.5 rounded-full px-3 text-sm font-bold c-${m.color}`} style={{ boxShadow: "var(--shadow)" }}>
+              <Pin size={12} /><span className="truncate">{m.body || "Checklist"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <main ref={listRef} className="relative z-10 flex flex-col gap-2.5 px-4 pb-64 pt-4" aria-live="polite">
+        {list.length === 0 && (
+          <EmptyState mood="sleepy" title={filter === "all" ? "Nothing yet" : "No matches"} body={filter === "all" ? say("emptyChat", settings.chatter) : "Try another filter."} />
+        )}
+        {virtualize ? (
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
+            {virtualizer.getVirtualItems().map((v) => {
+              const m = list[v.index];
+              const showDay = v.index === 0 || !isSameDay(new Date(list[v.index - 1].createdAt), new Date(m.createdAt));
+              return (
+                <div
+                  key={m.id}
+                  data-index={v.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${v.start}px)`,
+                  }}
+                  className="pb-2.5"
+                >
+                  {showDay && (
+                    <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
+                  )}
+                  <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onArchive={(x) => archiveItem("messages", x.id)} />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          list.map((m, i) => (
+            <Fragment key={m.id}>
+              {(i === 0 || !isSameDay(new Date(list[i - 1].createdAt), new Date(m.createdAt))) && (
+                <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
+              )}
+              <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onArchive={(x) => archiveItem("messages", x.id)} />
+            </Fragment>
+          ))
+        )}
+        <div ref={endRef} />
+      </main>
+
+      {!atBottom && !selecting && (
+        <button className="chip c-none fixed left-1/2 z-30 -translate-x-1/2 shadow-[var(--shadow)]" style={{ bottom: "calc(170px + var(--safe-b))" }} onClick={() => endRef.current?.scrollIntoView({ behavior: "smooth" })}>
+          <ArrowDown size={14} /> Latest
+        </button>
+      )}
+
+      {selecting ? (
+        <div className="fixed left-1/2 z-30 w-[min(100%,560px)] -translate-x-1/2 px-3" style={{ bottom: "calc(92px + var(--safe-b))" }}>
+          <div className="flex items-center gap-2 rounded-[30px] bg-[var(--ink)] p-2 text-[var(--on-ink)] shadow-[var(--shadow)]" role="toolbar" aria-label="Selection actions">
+            <IconButton label="Cancel selection" onClick={clearSelection} className="!bg-white/15 !text-[inherit]"><X /></IconButton>
+            <span className="flex-1 pl-1 text-sm font-extrabold">{sel.length} selected</span>
+            <IconButton label="Make one card" onClick={makeOne} disabled={!sel.length} className="!bg-white/15 !text-[inherit]"><Layers size={20} /></IconButton>
+            <IconButton label="Make separate cards" onClick={makeMany} disabled={!sel.length} className="!bg-white/15 !text-[inherit]"><LayoutGrid size={20} /></IconButton>
+            <IconButton label="Delete selected" onClick={delSelected} disabled={!sel.length} className="!bg-[var(--blush)] !text-black"><Trash2 size={20} /></IconButton>
+          </div>
+        </div>
+      ) : (
+        <Composer editing={edit} replyTo={reply} onDone={() => { setEdit(null); setReply(null); }} />
+      )}
+
+      <MessageMenu m={menu} onClose={() => setMenu(null)} onReply={(m) => { setReply(m); setEdit(null); }} onEdit={(m) => { setEdit(m); setReply(null); }} />
+      <Drawer open={drawer} onClose={() => setDrawer(false)} />
+      <TidySheet open={tidy} onClose={() => setTidy(false)} />
+    </div>
+  );
+}

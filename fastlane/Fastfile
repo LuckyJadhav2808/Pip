@@ -1,0 +1,31 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Build and upload TestFlight beta"
+  lane :beta do
+    match(type: "appstore", readonly: true)
+    build_app(workspace: "ios/App/App.xcworkspace", scheme: "App")
+    upload_to_testflight(skip_waiting_for_build_processing: true)
+  end
+
+  desc "Submit to App Store"
+  lane :release do
+    match(type: "appstore", readonly: true)
+    build_app(workspace: "ios/App/App.xcworkspace", scheme: "App")
+    upload_to_app_store(submit_for_review: false)
+  end
+end
+
+platform :android do
+  desc "Build and upload Play Internal Testing"
+  lane :beta do
+    gradle(task: "bundle", build_type: "Release", project_dir: "android")
+    upload_to_play_store(track: "internal")
+  end
+
+  desc "Promote to production"
+  lane :release do
+    gradle(task: "bundle", build_type: "Release", project_dir: "android")
+    upload_to_play_store(track: "production")
+  end
+end

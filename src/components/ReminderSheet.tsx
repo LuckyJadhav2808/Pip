@@ -1,0 +1,95 @@
+"use client";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { format, addHours, addDays, set } from "date-fns";
+import { detectDate } from "@/lib/smart";
+import { useApp } from "@/lib/store";
+import { uid, nowIso } from "@/lib/utils";
+import type { Reminder } from "@/lib/types";
+import { say } from "@/copy/pip";
+import { Button, Chip, Sheet } from "./ui";
+
+const toLocalInput = (d: Date) => format(d, "yyyy-MM-dd'T'HH:mm");
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  title?: string;
+  refType?: "message" | "card";
+  refId?: string;
+  /** when provided, only picks a time and does not create a reminder */
+  onPick?: (date: Date, repeat: Reminder["repeat"]) => void;
+};
+
+export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick }: Props) {
+  const { add, settings } = useApp();
+  const [text, setText] = useState(title);
+  const [when, setWhen] = useState("");
+  const [nl, setNl] = useState("");
+  const [repeat, setRepeat] = useState<Reminder["repeat"]>("none");
+
+  useEffect(() => {
+    if (!open) return;
+    setText(title);
+    setNl("");
+    setRepeat("none");
+    const [h, m] = settings.defaultReminderTime.split(":").map(Number);
+    const base = detectDate(title)?.date ?? set(addHours(new Date(), 1), { minutes: 0, seconds: 0, milliseconds: 0 });
+    setWhen(toLocalInput(title && detectDate(title) ? base : base.getHours() >= 21 ? set(addDays(new Date(), 1), { hours: h, minutes: m }) : base));
+  }, [open, title, settings.defaultReminderTime]);
+
+  const parse = (v: string) => {
+    setNl(v);
+    const d = detectDate(v);
+    if (d) setWhen(toLocalInput(d.date));
+  };
+
+  const save = () => {
+    const date = new Date(when);
+    if (isNaN(date.getTime())) return toast.error("Pick a valid date and time");
+    if (onPick) {
+      onPick(date, repeat);
+      onClose();
+      return;
+    }
+    const r: Reminder = {
+      id: uid(), title: text.trim() || "Reminder", remindAt: date.toISOString(), repeat, done: false,
+      refType: refType ?? null, refId: refId ?? null, createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    add("reminders", r);
+    toast(say("reminder", settings.chatter) || "Reminder set", { description: format(date, "EEE d MMM, h:mm a") });
+    if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
+    onClose();
+  };
+
+  const quick: [string, () => Date][] = [
+    ["In 1 hour", () => addHours(new Date(), 1)],
+    ["This evening", () => set(new Date(), { hours: 18, minutes: 0, seconds: 0 })],
+    ["Tomorrow", () => { const [h, m] = settings.defaultReminderTime.split(":").map(Number); return set(addDays(new Date(), 1), { hours: h, minutes: m, seconds: 0 }); }],
+    ["Next week", () => addDays(set(new Date(), { hours: 9, minutes: 0, seconds: 0 }), 7)],
+  ];
+
+  return (
+    <Sheet open={open} onClose={onClose} title={onPick ? "Remind me" : "New reminder"} footer={<Button className="w-full" onClick={save}>{onPick ? "Set time" : "Save reminder"}</Button>}>
+      <div className="flex flex-col gap-4">
+        {!onPick && <input className="input" placeholder="Remind me to…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Reminder title" />}
+        <input className="input" placeholder='Try "tomorrow 5pm" or "next friday"' value={nl} onChange={(e) => parse(e.target.value)} aria-label="Natural language date" />
+        <div className="flex flex-wrap gap-2">
+          {quick.map(([l, f]) => <Chip key={l} onClick={() => setWhen(toLocalInput(f()))}>{l}</Chip>)}
+        </div>
+        <label className="flex flex-col gap-1">
+          <span className="overline">Date and time</span>
+          <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
+        </label>
+        <div>
+          <p className="overline mb-2">Repeat</p>
+          <div className="flex flex-wrap gap-2">
+            {(["none", "daily", "weekly", "monthly"] as const).map((r) => (
+              <Chip key={r} on={repeat === r} onClick={() => setRepeat(r)}>{r === "none" ? "Never" : r[0].toUpperCase() + r.slice(1)}</Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}

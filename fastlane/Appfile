@@ -1,0 +1,2 @@
+app_identifier("app.pipnotes.local")
+package_name("app.pipnotes.local")

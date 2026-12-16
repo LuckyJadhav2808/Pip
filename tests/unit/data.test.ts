@@ -1,0 +1,109 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { between, isUuidV7, uuidv7 } from "@/data/id";
+import {
+  LocalDatabase,
+  createEmptySnapshot,
+  migrateSnapshot,
+  purgeExpiredTrash,
+} from "@/data/database";
+import {
+  createProfile,
+  deleteProfileRecord,
+  listProfiles,
+  renameProfile,
+} from "@/data/profiles";
+
+describe("IDs & fractional ordering", () => {
+  it("generates valid RFC 9562 UUIDv7", () => {
+    const a = uuidv7(1700000000000);
+    const b = uuidv7(1700000001000);
+    expect(isUuidV7(a)).toBe(true);
+    expect(isUuidV7(b)).toBe(true);
+    expect(a < b).toBe(true);
+  });
+
+  it("computes fractional midpoints", () => {
+    expect(between(undefined, undefined)).toBe(1000);
+    expect(between(1, 2)).toBe(1.5);
+    expect(between(undefined, 10)).toBe(9);
+    expect(between(10, undefined)).toBe(11);
+  });
+});
+
+describe("SQLite schema migrations & trash purge", () => {
+  it("migrates v1 fixture to v3", () => {
+    const v1Fixture = {
+      schemaVersion: 1,
+      messages: [{ id: uuidv7(), body: "hello", createdAt: "2025-01-01T00:00:00Z", updatedAt: "2025-01-01T00:00:00Z" }],
+      boards: [],
+      columns: [],
+      cards: [],
+      spaces: [{ id: uuidv7(), name: "Desk", template: "desk", position: 1, deletedAt: null, createdAt: "2025-01-01T00:00:00Z", updatedAt: "2025-01-01T00:00:00Z" }],
+    };
+    const migrated = migrateSnapshot(v1Fixture);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.messages[0].kind).toBe("text");
+    expect(migrated.spaces[0].locked).toBe(false);
+    expect(migrated.aiVectors).toEqual({});
+  });
+
+  it("migrates v2 fixture to v3", () => {
+    const v2Fixture = {
+      schemaVersion: 2,
+      spaces: [{ id: uuidv7(), name: "Canvas", template: "canvas", position: 1, deletedAt: null, createdAt: "2025-02-01T00:00:00Z", updatedAt: "2025-02-01T00:00:00Z" }],
+      aiVectors: { m1: { id: "m1", modelVersion: "v1", textHash: "abc", vector: [1, 0], updatedAt: "2025-02-01T00:00:00Z" } },
+    };
+    const migrated = migrateSnapshot(v2Fixture);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.aiVectors?.m1?.textHash).toBe("abc");
+  });
+
+  it("purges soft-deleted items older than 30 days", () => {
+    const now = Date.UTC(2026, 5, 1);
+    const oldDeleted = new Date(now - 31 * 86400000).toISOString();
+    const recentDeleted = new Date(now - 5 * 86400000).toISOString();
+    const snap = createEmptySnapshot();
+    snap.messages = [
+      { id: "old", kind: "text", body: "old", color: "none", pinned: false, tags: [], checklist: [], images: [], cardId: null, replyTo: null, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
+      { id: "recent", kind: "text", body: "recent", color: "none", pinned: false, tags: [], checklist: [], images: [], cardId: null, replyTo: null, archived: false, deletedAt: recentDeleted, createdAt: recentDeleted, updatedAt: recentDeleted },
+    ];
+    const purged = purgeExpiredTrash(snap, 30, now);
+    expect(purged.messages.map((m) => m.id)).toEqual(["recent"]);
+  });
+});
+
+describe("Multi-profile isolation", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("isolates data between profiles and supports create/rename/delete", async () => {
+    const p1 = createProfile("Work", "sky", "none");
+    const p2 = createProfile("Personal", "butter", "cap");
+
+    expect(listProfiles().length).toBe(2);
+    renameProfile(p1.id, "Work 2");
+    expect(listProfiles().find((p) => p.id === p1.id)?.name).toBe("Work 2");
+
+    const db1 = new LocalDatabase(p1.id);
+    const db2 = new LocalDatabase(p2.id);
+    await db1.open();
+    await db2.open();
+
+    const s1 = createEmptySnapshot();
+    s1.messages.push({
+      id: uuidv7(), kind: "text", body: "secret work note", color: "none", pinned: false,
+      tags: [], checklist: [], images: [], cardId: null, replyTo: null, archived: false,
+      deletedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    await db1.replaceAll(s1);
+
+    const db2Reloaded = new LocalDatabase(p2.id);
+    const loaded2 = await db2Reloaded.open();
+    expect(loaded2.messages.length).toBe(0);
+
+    await db1.eraseProfileData();
+    deleteProfileRecord(p1.id);
+    expect(listProfiles().map((p) => p.id)).toEqual([p2.id]);
+  });
+});
