@@ -4,7 +4,9 @@
  * The module boundary (embed/similarity) is where a transformer model could be swapped in.
  */
 import * as chrono from "chrono-node";
-import type { Card, Message } from "./types";
+import MiniSearch from "minisearch";
+import { conceptTagsForTokens, stem } from "./lexicon";
+import type { Card, Message, PlanDay } from "./types";
 
 const DIM = 256;
 const STOP = new Set(
@@ -26,7 +28,7 @@ export function tokens(text: string): string[] {
     .replace(/https?:\/\/\S+/g, " ")
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w.length > 1 && !STOP.has(w))
-    .map((w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w));
+    .map(stem);
 }
 
 let customEmbedder: ((text: string) => number[]) | null = null;
@@ -39,10 +41,14 @@ export function setCustomEmbedder(fn: ((text: string) => number[]) | null): void
 export function embed(text: string): number[] {
   if (customEmbedder) return customEmbedder(text);
   const v = new Array<number>(DIM).fill(0);
-  for (const t of tokens(text)) {
+  const toks = tokens(text);
+  for (const t of toks) {
     v[hash("w:" + t)] += 1;
     const padded = `^${t}$`;
     for (let i = 0; i < padded.length - 2; i++) v[hash("t:" + padded.slice(i, i + 3))] += 0.35;
+  }
+  for (const c of conceptTagsForTokens(toks)) {
+    v[hash("c:" + c)] += 1.6;
   }
   const n = Math.sqrt(v.reduce((a, b) => a + b * b, 0)) || 1;
   return v.map((x) => x / n);
@@ -228,6 +234,139 @@ export function suggestCanvasLinks(
     }
   }
   return out.sort((a, b) => b.score - a.score);
+}
+
+/** Typo-tolerant ranked full-text search via MiniSearch. */
+export function miniSearchRank<T extends Searchable>(query: string, items: T[]): { item: T; score: number }[] {
+  const q = query.trim();
+  if (!q || items.length === 0) return [];
+  const ms = new MiniSearch<T>({
+    fields: ["text"],
+    storeFields: ["id"],
+    searchOptions: { prefix: true, fuzzy: 0.2 },
+  });
+  ms.addAll(items);
+  const byId = new Map(items.map((it) => [it.id, it]));
+  return ms
+    .search(q)
+    .map((r) => {
+      const item = byId.get(String(r.id));
+      return item ? { item, score: r.score } : null;
+    })
+    .filter((x): x is { item: T; score: number } => !!x);
+}
+
+export type ParsedSearchQuery = {
+  textQuery: string;
+  tags: string[];
+  types: ("photo" | "list" | "card")[];
+  dateRange: { start: Date; end: Date; label: string } | null;
+};
+
+/** Parse natural-language search queries like "photos last week #ideas". */
+export function parseSearchQuery(raw: string, now = new Date()): ParsedSearchQuery {
+  let rest = raw;
+  const tags: string[] = [];
+  rest = rest.replace(/#([a-z0-9_-]+)/gi, (_, t: string) => {
+    const clean = t.toLowerCase();
+    if (!tags.includes(clean)) tags.push(clean);
+    return " ";
+  });
+
+  const types: ("photo" | "list" | "card")[] = [];
+  rest = rest.replace(/\btype:(photo|photos|image|images|list|lists|checklist|card|cards)\b/gi, (_, k: string) => {
+    const low = k.toLowerCase();
+    const mapped: "photo" | "list" | "card" =
+      low.startsWith("photo") || low.startsWith("image") ? "photo" : low.startsWith("card") ? "card" : "list";
+    if (!types.includes(mapped)) types.push(mapped);
+    return " ";
+  });
+
+  if (/\bphotos?\b/i.test(rest) && !types.includes("photo")) {
+    types.push("photo");
+    rest = rest.replace(/\bphotos?\b/gi, " ");
+  }
+  if (/\bchecklists?\b/i.test(rest) && !types.includes("list")) {
+    types.push("list");
+    rest = rest.replace(/\bchecklists?\b/gi, " ");
+  }
+
+  let dateRange: ParsedSearchQuery["dateRange"] = null;
+  if (/\blast week\b/i.test(rest)) {
+    const end = new Date(now);
+    const start = new Date(now.getTime() - 7 * 86400_000);
+    dateRange = { start, end, label: "last week" };
+    rest = rest.replace(/\blast week\b/gi, " ");
+  } else {
+    const parsed = chrono.parse(rest, now);
+    if (parsed.length > 0) {
+      const p = parsed[0];
+      const d = p.start.date();
+      const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
+      const end = p.end
+        ? new Date(p.end.date().getFullYear(), p.end.date().getMonth(), p.end.date().getDate(), 23, 59, 59)
+        : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
+      dateRange = { start, end, label: p.text };
+      rest = rest.replace(p.text, " ");
+    }
+  }
+
+  return {
+    textQuery: rest.replace(/\s+/g, " ").trim(),
+    tags,
+    types,
+    dateRange,
+  };
+}
+
+export function pickResurfaceMemory(
+  messages: Message[],
+  cards: Card[],
+  now = new Date(),
+): { id: string; kind: "message" | "card"; text: string; createdAt: string } | null {
+  const cutoff = now.getTime() - 7 * 86400_000;
+  const oldMsgs = messages
+    .filter((m) => !m.deletedAt && !m.archived && m.body.trim().length > 12 && new Date(m.createdAt).getTime() <= cutoff)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (oldMsgs.length > 0) {
+    const dayIdx = Math.floor(now.getTime() / 86400_000) % oldMsgs.length;
+    const m = oldMsgs[dayIdx];
+    return { id: m.id, kind: "message", text: m.body, createdAt: m.createdAt };
+  }
+  const oldCards = cards.filter((c) => !c.deletedAt && !c.archived && c.title.trim() && new Date(c.createdAt).getTime() <= cutoff);
+  if (oldCards.length > 0) {
+    const dayIdx = Math.floor(now.getTime() / 86400_000) % oldCards.length;
+    const c = oldCards[dayIdx];
+    return { id: c.id, kind: "card", text: c.title, createdAt: c.createdAt };
+  }
+  return null;
+}
+
+export function weeklyReflection(
+  data: { messages: Message[]; cards: Card[] },
+  plan: Record<string, PlanDay>,
+  now = new Date(),
+): { notesCount: number; cardsDone: number; wrappedDays: number; topThemes: string[] } {
+  const cutoff = now.getTime() - 7 * 86400_000;
+  const recentMsgs = data.messages.filter((m) => !m.deletedAt && new Date(m.createdAt).getTime() >= cutoff);
+  const cardsDone = data.cards.filter((c) => c.doneAt && new Date(c.doneAt).getTime() >= cutoff).length;
+  const wrappedDays = Object.entries(plan).filter(([k, p]) => p.wrapped && new Date(k).getTime() >= cutoff).length;
+
+  const counts = new Map<string, number>();
+  for (const m of recentMsgs) {
+    for (const c of conceptTagsForTokens(tokens(messageText(m)))) {
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    for (const t of m.tags) {
+      counts.set(`#${t}`, (counts.get(`#${t}`) ?? 0) + 1);
+    }
+  }
+  const topThemes = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([k]) => k);
+
+  return { notesCount: recentMsgs.length, cardsDone, wrappedDays, topThemes };
 }
 
 export function suggestDayPriorities(

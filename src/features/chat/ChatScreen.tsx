@@ -9,7 +9,7 @@ import { Sky } from "@/components/Sky";
 import { MyPip } from "@/components/Pip";
 import { Chip, EmptyState, IconButton } from "@/components/ui";
 import { dayLabel, greeting } from "@/lib/utils";
-import { messageText, smartRank } from "@/lib/smart";
+import { messageText, miniSearchRank, smartRank } from "@/lib/smart";
 import type { Message } from "@/lib/types";
 import { Bubble } from "./Bubble";
 import { Composer } from "./Composer";
@@ -55,10 +55,16 @@ export function ChatScreen() {
     const q = chatQuery.trim();
     if (!q) return base;
     const ranked = settings.smart
-      ? smartRank(
-          q,
-          base.map((m) => ({ id: m.id, text: messageText(m) })),
-        )
+      ? [
+          ...miniSearchRank(
+            q,
+            base.map((m) => ({ id: m.id, text: messageText(m) })),
+          ),
+          ...smartRank(
+            q,
+            base.map((m) => ({ id: m.id, text: messageText(m) })),
+          ),
+        ]
       : [];
     const hitIds = new Set(ranked.map((r) => r.item.id));
     return base.filter((m) => hitIds.has(m.id) || messageText(m).toLowerCase().includes(q.toLowerCase()));

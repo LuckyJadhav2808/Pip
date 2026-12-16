@@ -1,10 +1,11 @@
-import { Link } from "react-router-dom";
-import { Award, Crown, HelpCircle, Save, Settings } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Award, Crown, HelpCircle, Save, Settings, Sparkles } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { Page, PageHeader } from "@/components/ui";
 import { Pip } from "@/components/Pip";
 import { Bars } from "@/components/Bars";
 import { activityDays, streak, weekCounts } from "@/lib/stats";
+import { pickResurfaceMemory, weeklyReflection } from "@/lib/smart";
 import type { PipAccessory, PipColor, PipMood } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -12,7 +13,8 @@ import { toast } from "sonner";
 type Sticker = { id: string; name: string; mood: PipMood; color: PipColor; acc: PipAccessory; need: string; ok: boolean };
 
 export function MeScreen() {
-  const { data, plan, settings, setSetting } = useApp();
+  const { data, plan, settings, setSetting, openCard } = useApp();
+  const navigate = useNavigate();
   const notes = data.messages.filter((m) => !m.deletedAt).length;
   const cards = data.cards.filter((c) => !c.deletedAt).length;
   const doneCards = data.cards.filter((c) => c.doneAt).length;
@@ -20,6 +22,8 @@ export function MeScreen() {
   const sessions = data.focus.filter((f) => f.completed).length;
   const wrapped = Object.values(plan).filter((p) => p.wrapped).length;
   const week = weekCounts(data, plan);
+  const memory = pickResurfaceMemory(data.messages, data.cards);
+  const reflection = weeklyReflection(data, plan);
 
   const stickers: Sticker[] = [
     { id: "base", name: "Classic Pip", mood: "happy", color: "butter", acc: "none", need: "Always yours", ok: true },
@@ -54,6 +58,31 @@ export function MeScreen() {
       </section>
 
       <section className="surface mt-3 p-4"><div className="mb-2 flex items-center justify-between"><h2 className="h2">This week</h2><span className="caption">{week.reduce((a, b) => a + b.count, 0)} finished</span></div><Bars data={week} /></section>
+
+      <section className="mt-3 rounded-[28px] p-4 s-lilac">
+        <p className="overline mb-1 flex items-center gap-1.5"><Sparkles size={13} />Weekly reflection</p>
+        <p className="text-sm font-bold">
+          {reflection.notesCount} notes · {reflection.cardsDone} cards done · {reflection.wrappedDays} wrapped days
+        </p>
+        {reflection.topThemes.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {reflection.topThemes.map((t) => (
+              <span key={t} className="chip c-none text-xs">{t}</span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {memory && (
+        <button
+          type="button"
+          onClick={() => (memory.kind === "card" ? openCard(memory.id) : navigate(`/?m=${memory.id}`))}
+          className="mt-3 w-full rounded-[28px] p-4 text-left s-butter"
+        >
+          <p className="overline mb-1">Remember this?</p>
+          <p className="line-clamp-2 font-bold">{memory.text}</p>
+        </button>
+      )}
 
       <section className="mt-5">
         <h2 className="h2 mb-2">Sticker shelf</h2>

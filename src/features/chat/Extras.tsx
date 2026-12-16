@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
@@ -49,14 +49,48 @@ export function Drawer({ open, onClose }: { open: boolean; onClose: () => void }
 export function TidySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data, settings, add, update } = useApp();
   const [off, setOff] = useState<string[]>([]);
+  const [workerGroups, setWorkerGroups] = useState<{ key: string; title: string; ids: string[]; reason: string }[] | null>(null);
+
+  const loose = useMemo(
+    () =>
+      open
+        ? data.messages
+            .filter((m) => !m.deletedAt && !m.archived && !m.cardId && !m.pinned && (m.body || m.checklist.length))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 80)
+            .map((m) => ({ id: m.id, text: messageText(m) }))
+        : [],
+    [open, data.messages],
+  );
+
+  useEffect(() => {
+    if (!open || data.messages.length <= 500 || typeof Worker === "undefined") {
+      setWorkerGroups(null);
+      return;
+    }
+    const w = new Worker(new URL("@/ai/aiWorker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (ev: MessageEvent<{ type: string; groups?: { key: string; title: string; ids: string[]; reason: string }[] }>) => {
+      if (ev.data.type === "tidyGroups" && ev.data.groups) {
+        setWorkerGroups(ev.data.groups);
+        w.terminate();
+      }
+    };
+    w.postMessage({ type: "tidy", items: loose });
+    return () => w.terminate();
+  }, [open, data.messages.length, loose]);
+
   const groups = useMemo(() => {
     if (!open) return [];
-    const loose = data.messages
-      .filter((m) => !m.deletedAt && !m.archived && !m.cardId && !m.pinned && (m.body || m.checklist.length))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 80)
-      .map((m) => ({ id: m.id, text: messageText(m) }));
-    return cluster(loose).filter((g) => g.length >= 2).map((g) => ({ key: g[0].id, title: clusterTitle(g), ids: g.map((x) => x.id) }));
-  }, [open, data.messages]);
+    if (workerGroups) return workerGroups;
+    return cluster(loose)
+      .filter((g) => g.length >= 2)
+      .map((g) => ({
+        key: g[0].id,
+        title: clusterTitle(g),
+        ids: g.map((x) => x.id),
+        reason: `Grouped ${g.length} notes with shared words & concepts`,
+      }));
+  }, [open, loose, workerGroups]);
 
   const accept = () => {
     const board = data.boards.find((b) => b.id === settings.defaultBoardId && !b.deletedAt);
@@ -93,6 +127,7 @@ export function TidySheet({ open, onClose }: { open: boolean; onClose: () => voi
                   <input type="checkbox" className="h-5 w-5 accent-black" checked={on} onChange={() => setOff(on ? [...off, g.key] : off.filter((x) => x !== g.key))} />
                   {g.title}<span className="caption ml-auto">{g.ids.length} notes</span>
                 </label>
+                <p className="pl-8 text-xs font-semibold text-ink2">Why? {g.reason}</p>
                 <ul className="mt-1 pl-8 text-sm text-ink2">
                   {g.ids.slice(0, 4).map((id) => <li key={id} className="truncate">• {data.messages.find((m) => m.id === id)?.body.slice(0, 50) || "Checklist"}</li>)}
                 </ul>

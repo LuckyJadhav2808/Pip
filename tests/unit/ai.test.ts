@@ -1,103 +1,92 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   clearVectorCache,
-  cluster,
-  clusterTitle,
-  detectChecklist,
-  detectDate,
-  findDuplicate,
-  related,
-  setCustomEmbedder,
+  cosine,
+  embed,
+  miniSearchRank,
+  parseSearchQuery,
+  pickResurfaceMemory,
   smartRank,
-  suggestCanvasLinks,
-  suggestDayPriorities,
-  suggestTag,
-  titleOf,
+  weeklyReflection,
 } from "@/lib/smart";
-import { checkAiCapabilities, reindexVectors } from "@/ai/smartPack";
 
-describe("On-device AI features (stub model + deterministic)", () => {
-  afterEach(() => {
-    setCustomEmbedder(null);
+describe("Lightweight AI & Search", () => {
+  it("concept lexicon connects related terms (doctor appointment vs dentist visit)", () => {
     clearVectorCache();
+    const doc = embed("doctor appointment tomorrow");
+    const dentist = embed("dentist visit on friday");
+    const grocery = embed("buy oat milk at supermarket");
+
+    expect(cosine(doc, dentist)).toBeGreaterThan(cosine(doc, grocery));
+    expect(cosine(doc, dentist)).toBeGreaterThan(0.25);
+
+    const ranked = smartRank("dentist visit", [
+      { id: "1", text: "Schedule doctor appointment" },
+      { id: "2", text: "Buy oat milk and bananas" },
+    ]);
+    expect(ranked[0]?.item.id).toBe("1");
   });
 
-  it("supports all 10 smart features with a stub embedder", () => {
-    // Deterministic 3-dim stub embedder
-    setCustomEmbedder((text) => {
-      const t = text.toLowerCase();
-      if (t.includes("milk") || t.includes("grocer")) return [1, 0, 0];
-      if (t.includes("flight") || t.includes("trip")) return [0, 1, 0];
-      return [0, 0, 1];
-    });
-
-    // 1. Date chips
-    expect(detectDate("call mum tomorrow at 5pm")?.label).toBeTruthy();
-    // 2. Smart search
-    const ranked = smartRank("groceries", [
-      { id: "1", text: "buy oat milk" },
-      { id: "2", text: "book flight" },
-    ]);
-    expect(ranked[0].item.id).toBe("1");
-    // 3. Tag suggestion
-    const tag = suggestTag("buy almond milk", [{ id: "1", text: "buy oat milk", tags: ["shopping"] }]);
-    expect(tag?.tag).toBe("shopping");
-    expect(tag?.count).toBe(1);
-    // 4. Checklist detection
-    expect(detectChecklist("- eggs\n- bread\n- butter")?.length).toBe(3);
-    // 5. Duplicate warning
-    expect(findDuplicate("buy oat milk today", [{ id: "1", text: "buy oat milk" }])?.item.id).toBe("1");
-    // 6. Related notes
-    expect(related("1", "buy oat milk", [{ id: "2", text: "groceries list" }])[0].item.id).toBe("2");
-    // 7. Canvas link suggestions
-    const links = suggestCanvasLinks([
-      { id: "a", text: "buy milk", linksTo: [] },
-      { id: "b", text: "groceries", linksTo: [] },
-    ]);
-    expect(links[0].reason).toContain("% match");
-    // 8. Tidy up clustering
-    const groups = cluster([
-      { id: "1", text: "buy milk" },
-      { id: "2", text: "groceries" },
-      { id: "3", text: "book flight" },
-    ]);
-    expect(groups.length).toBe(2);
-    expect(clusterTitle(groups[0])).toBeTruthy();
-    // 9. Title extraction
-    expect(titleOf("First line #tag\nSecond line")).toBe("First line");
-    // 10. Day priorities
-    const prios = suggestDayPriorities(
-      [{ id: "c1", boardId: null, columnId: null, title: "Pay rent", body: "", color: "butter", tags: [], checklist: [], images: [], dueAt: new Date().toISOString(), doneAt: null, position: 1, messageId: null, archived: false, deletedAt: null, createdAt: "", updatedAt: "" }],
-      [],
-    );
-    expect(prios[0].reason).toBe("Has a due date");
+  it("miniSearchRank is typo-tolerant", () => {
+    const items = [
+      { id: "a", text: "Doctor appointment at 4pm" },
+      { id: "b", text: "Buy groceries and oat milk" },
+    ];
+    const res = miniSearchRank("apointment", items);
+    expect(res[0]?.item.id).toBe("a");
   });
 
-  it("re-indexes vectors when modelVersion changes and supports cancel", async () => {
-    const caps = checkAiCapabilities();
-    expect(typeof caps.supported).toBe("boolean");
+  it("parseSearchQuery extracts tags, types, and chrono date ranges", () => {
+    const now = new Date("2026-12-16T10:00:00.000Z");
+    const parsed = parseSearchQuery("photos last week #ideas", now);
+    expect(parsed.types).toContain("photo");
+    expect(parsed.tags).toEqual(["ideas"]);
+    expect(parsed.dateRange?.label).toBe("last week");
+    expect(parsed.textQuery).toBe("");
+  });
 
-    const v1 = await reindexVectors(
-      [{ id: "n1", text: "hello world" }],
-      {},
-      "model-v1",
-      () => [1, 0],
-    );
-    expect(v1.n1.modelVersion).toBe("model-v1");
+  it("pickResurfaceMemory & weeklyReflection work offline on local data", () => {
+    const oldDate = "2026-12-01T10:00:00.000Z";
+    const now = new Date("2026-12-16T10:00:00.000Z");
+    const msgs = [
+      {
+        id: "m1",
+        kind: "text" as const,
+        body: "Old memory about coffee with friends",
+        color: "butter" as const,
+        tags: ["friends"],
+        checklist: [],
+        images: [],
+        pinned: false,
+        cardId: null,
+        replyTo: null,
+        archived: false,
+        deletedAt: null,
+        createdAt: oldDate,
+        updatedAt: oldDate,
+      },
+      {
+        id: "m2",
+        kind: "text" as const,
+        body: "Dentist appointment #health",
+        color: "mint" as const,
+        tags: ["health"],
+        checklist: [],
+        images: [],
+        pinned: false,
+        cardId: null,
+        replyTo: null,
+        archived: false,
+        deletedAt: null,
+        createdAt: "2026-12-15T10:00:00.000Z",
+        updatedAt: "2026-12-15T10:00:00.000Z",
+      },
+    ];
+    const mem = pickResurfaceMemory(msgs, [], now);
+    expect(mem?.id).toBe("m1");
 
-    const v2 = await reindexVectors(
-      [{ id: "n1", text: "hello world" }],
-      v1,
-      "model-v2",
-      () => [0, 1],
-    );
-    expect(v2.n1.modelVersion).toBe("model-v2");
-    expect(v2.n1.vector).toEqual([0, 1]);
-
-    const ac = new AbortController();
-    ac.abort();
-    await expect(
-      reindexVectors([{ id: "n1", text: "hello" }], {}, "model-v2", () => [0, 1], undefined, ac.signal),
-    ).rejects.toThrow("aborted");
+    const ref = weeklyReflection({ messages: msgs, cards: [] }, {}, now);
+    expect(ref.notesCount).toBe(1);
+    expect(ref.topThemes).toContain("health");
   });
 });

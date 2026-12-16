@@ -67,25 +67,66 @@ export async function reindexVectors(
   const next: Record<string, VectorRecord> = {};
   const total = items.length || 1;
 
-  for (let i = 0; i < items.length; i++) {
-    if (signal?.aborted) throw new Error("aborted");
-    const item = items[i];
+  const stale: { id: string; text: string }[] = [];
+  for (const item of items) {
     const hash = fastTextHash(item.text);
     const prev = existing[item.id];
     if (prev && prev.modelVersion === modelVersion && prev.textHash === hash && prev.vector.length > 0) {
       next[item.id] = prev;
     } else {
-      const vec = await embedFn(item.text);
-      next[item.id] = {
-        id: item.id,
-        modelVersion,
-        textHash: hash,
-        vector: vec,
-        updatedAt: new Date().toISOString(),
-      };
+      stale.push(item);
     }
-    onProgress?.(Math.round(((i + 1) / total) * 100));
   }
 
+  if (stale.length > 500 && typeof Worker !== "undefined") {
+    try {
+      const workerRecords = await new Promise<{ id: string; modelVersion: string; textHash: string; vector: number[] }[]>((resolve, reject) => {
+        const w = new Worker(new URL("./aiWorker.ts", import.meta.url), { type: "module" });
+        const onAbort = () => {
+          w.terminate();
+          reject(new Error("aborted"));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        w.onmessage = (ev: MessageEvent<{ type: string; records?: { id: string; modelVersion: string; textHash: string; vector: number[] }[] }>) => {
+          if (ev.data.type === "reindexed" && ev.data.records) {
+            signal?.removeEventListener("abort", onAbort);
+            w.terminate();
+            resolve(ev.data.records);
+          }
+        };
+        w.onerror = () => {
+          signal?.removeEventListener("abort", onAbort);
+          w.terminate();
+          reject(new Error("worker-failed"));
+        };
+        w.postMessage({ type: "reindex", items: stale });
+      });
+      const now = new Date().toISOString();
+      for (const r of workerRecords) {
+        next[r.id] = { ...r, updatedAt: now };
+      }
+      onProgress?.(100);
+      return next;
+    } catch (err) {
+      if ((err as Error).message === "aborted") throw err;
+    }
+  }
+
+  for (let i = 0; i < stale.length; i++) {
+    if (signal?.aborted) throw new Error("aborted");
+    const item = stale[i];
+    const hash = fastTextHash(item.text);
+    const vec = await embedFn(item.text);
+    next[item.id] = {
+      id: item.id,
+      modelVersion,
+      textHash: hash,
+      vector: vec,
+      updatedAt: new Date().toISOString(),
+    };
+    onProgress?.(Math.round(((items.length - stale.length + i + 1) / total) * 100));
+  }
+
+  onProgress?.(100);
   return next;
 }
