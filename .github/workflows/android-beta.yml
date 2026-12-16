@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "android/**", "capacitor.config.ts"]
+    paths: ["src/**", "android/**", "capacitor.config.ts", ".github/workflows/android-beta.yml"]
 
 jobs:
   debug-apk:
