@@ -4,7 +4,7 @@ import { useApp } from "@/lib/store";
 import { Page, PageHeader } from "@/components/ui";
 import { Pip } from "@/components/Pip";
 import { Bars } from "@/components/Bars";
-import { activityDays, streak, weekCounts } from "@/lib/stats";
+import { activityDays, forgivingStreak, weekCounts, yearlyHeatmap } from "@/lib/stats";
 import { pickResurfaceMemory, weeklyReflection } from "@/lib/smart";
 import type { PipAccessory, PipColor, PipMood } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -18,9 +18,12 @@ export function MeScreen() {
   const notes = data.messages.filter((m) => !m.deletedAt).length;
   const cards = data.cards.filter((c) => !c.deletedAt).length;
   const doneCards = data.cards.filter((c) => c.doneAt).length;
-  const st = streak(activityDays(data, plan));
+  const days = activityDays(data, plan);
+  const { current: st, freezesAvailable } = forgivingStreak(days);
+  const heatmap = yearlyHeatmap(days);
   const sessions = data.focus.filter((f) => f.completed).length;
   const wrapped = Object.values(plan).filter((p) => p.wrapped).length;
+  const reelsSaved = data.messages.filter((m) => !m.deletedAt && (m.tags.includes("reels") || m.tags.includes("shorts") || m.tags.includes("video"))).length;
   const week = weekCounts(data, plan);
   const memory = pickResurfaceMemory(data.messages, data.cards);
   const reflection = weeklyReflection(data, plan);
@@ -32,10 +35,13 @@ export function MeScreen() {
     { id: "phones", name: "Focus Pip", mood: "focus", color: "mint", acc: "headphones", need: "Finish a focus session", ok: sessions >= 1 },
     { id: "party", name: "Party Pip", mood: "party", color: "lilac", acc: "partyhat", need: "Complete 5 cards", ok: doneCards >= 5 },
     { id: "sleepy", name: "Cozy Pip", mood: "sleepy", color: "peach" as PipColor, acc: "none", need: "Wrap up a day", ok: wrapped >= 1 },
+    { id: "reels", name: "Reel Pip", mood: "wink", color: "blush", acc: "headphones", need: "Save 10 Reels/videos", ok: reelsSaved >= 10 },
+    { id: "streak14", name: "Legend Pip", mood: "party", color: "butter", acc: "partyhat", need: "14-day streak", ok: st >= 14 },
   ];
   const badges = [
     { t: "First note", ok: notes >= 1, c: "butter" }, { t: "Card maker", ok: cards >= 1, c: "blush" }, { t: "10 notes", ok: notes >= 10, c: "mint" },
-    { t: "Streak 3", ok: st >= 3, c: "sky" }, { t: "Focus pro", ok: sessions >= 3, c: "lilac" }, { t: "Day wrapped", ok: wrapped >= 1, c: "peach" },
+    { t: "Streak 3", ok: st >= 3, c: "sky" }, { t: "Streak 14", ok: st >= 14, c: "butter" }, { t: "10 Reels saved", ok: reelsSaved >= 10, c: "blush" },
+    { t: "Focus pro", ok: sessions >= 3, c: "lilac" }, { t: "Day wrapped", ok: wrapped >= 1, c: "peach" },
   ];
   const equip = (s: Sticker) => {
     if (!s.ok) return toast(`Locked: ${s.need}`);
@@ -57,7 +63,38 @@ export function MeScreen() {
         ))}
       </section>
 
-      <section className="surface mt-3 p-4"><div className="mb-2 flex items-center justify-between"><h2 className="h2">This week</h2><span className="caption">{week.reduce((a, b) => a + b.count, 0)} finished</span></div><Bars data={week} /></section>
+      <section className="surface mt-3 p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="h2">This week</h2>
+          <span className="caption">
+            {week.reduce((a, b) => a + b.count, 0)} finished · 🧊 {freezesAvailable} freeze{freezesAvailable === 1 ? "" : "s"}
+          </span>
+        </div>
+        <Bars data={week} />
+      </section>
+
+      <section className="surface mt-3 p-4" aria-label="Activity heatmap">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="h2">Activity</h2>
+          <span className="caption">Last 26 weeks</span>
+        </div>
+        <div className="no-scrollbar flex gap-1 overflow-x-auto pb-1">
+          {heatmap.map((col, wi) => (
+            <div key={wi} className="flex flex-col gap-1">
+              {col.map((cell) => (
+                <span
+                  key={cell.key}
+                  title={cell.key}
+                  className={cn(
+                    "h-2.5 w-2.5 rounded-[3px]",
+                    cell.active ? "bg-[#3fbf8f]" : "bg-black/10",
+                  )}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="mt-3 rounded-[28px] p-4 s-lilac">
         <p className="overline mb-1 flex items-center gap-1.5"><Sparkles size={13} />Weekly reflection</p>
@@ -79,7 +116,7 @@ export function MeScreen() {
           onClick={() => (memory.kind === "card" ? openCard(memory.id) : navigate(`/?m=${memory.id}`))}
           className="mt-3 w-full rounded-[28px] p-4 text-left s-butter"
         >
-          <p className="overline mb-1">Remember this?</p>
+          <p className="overline mb-1">On this day · {memory.ageLabel}</p>
           <p className="line-clamp-2 font-bold">{memory.text}</p>
         </button>
       )}

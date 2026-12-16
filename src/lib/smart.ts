@@ -121,6 +121,75 @@ export function detectDate(text: string): { date: Date; label: string } | null {
   return { date, label: r.text };
 }
 
+export function detectNaturalReminder(
+  text: string,
+  now = new Date(),
+): { date: Date; label: string; repeat: "none" | "daily" | "weekly" | "monthly" } | null {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  const parseClock = (s: string): { h: number; m: number } | null => {
+    const m = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(s);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    const min = m[2] ? parseInt(m[2], 10) : 0;
+    const ampm = m[3]?.toLowerCase();
+    if (ampm === "pm" && h < 12) h += 12;
+    if (ampm === "am" && h === 12) h = 0;
+    if (h > 23 || min > 59) return null;
+    return { h, m: min };
+  };
+
+  // Monthly: "every 1st at 10am", "every 15th", "every month"
+  const domMatch = /\bevery\s+(\d{1,2})(?:st|nd|rd|th)\b/i.exec(clean);
+  if (domMatch || /\b(every\s+month|monthly)\b/i.test(clean)) {
+    const dom = domMatch ? Math.min(28, Math.max(1, parseInt(domMatch[1], 10))) : now.getDate();
+    const after = clean.slice((domMatch?.index ?? 0) + (domMatch?.[0].length ?? 0));
+    const clock = parseClock(after) ?? parseClock(clean) ?? { h: 9, m: 0 };
+    const d = new Date(now.getFullYear(), now.getMonth(), dom, clock.h, clock.m, 0, 0);
+    if (d.getTime() <= now.getTime()) d.setMonth(d.getMonth() + 1);
+    return { date: d, label: domMatch ? `every ${domMatch[1]}th` : "monthly", repeat: "monthly" };
+  }
+
+  // Daily / Weekday: "every weekday 4pm", "every day at 8am", "daily"
+  if (/\b(every\s+weekday|weekdays)\b/i.test(clean)) {
+    const clock = parseClock(clean) ?? { h: 9, m: 0 };
+    const d = new Date(now);
+    d.setHours(clock.h, clock.m, 0, 0);
+    if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+    return { date: d, label: "every weekday", repeat: "daily" };
+  }
+  if (/\b(every\s+day|daily)\b/i.test(clean)) {
+    const clock = parseClock(clean) ?? { h: 9, m: 0 };
+    const d = new Date(now);
+    d.setHours(clock.h, clock.m, 0, 0);
+    if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+    return { date: d, label: "daily", repeat: "daily" };
+  }
+
+  // Weekly: "every monday 9am", "every week", "weekly"
+  const dowNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  const dowMatch = /\bevery\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.exec(clean);
+  if (dowMatch || /\b(every\s+week|weekly)\b/i.test(clean)) {
+    const clock = parseClock(clean) ?? { h: 9, m: 0 };
+    const d = new Date(now);
+    d.setHours(clock.h, clock.m, 0, 0);
+    if (dowMatch) {
+      const target = dowNames.indexOf(dowMatch[1].toLowerCase());
+      let diff = (target - d.getDay() + 7) % 7;
+      if (diff === 0 && d.getTime() <= now.getTime()) diff = 7;
+      d.setDate(d.getDate() + diff);
+    } else if (d.getTime() <= now.getTime()) {
+      d.setDate(d.getDate() + 7);
+    }
+    return { date: d, label: dowMatch ? `every ${dowMatch[1]}` : "weekly", repeat: "weekly" };
+  }
+
+  const single = detectDate(clean);
+  return single ? { ...single, repeat: "none" } : null;
+}
+
 export function detectChecklist(text: string): string[] | null {
   const lines = text
     .split(/\n+/)
@@ -323,23 +392,35 @@ export function pickResurfaceMemory(
   messages: Message[],
   cards: Card[],
   now = new Date(),
-): { id: string; kind: "message" | "card"; text: string; createdAt: string } | null {
+): { id: string; kind: "message" | "card"; text: string; createdAt: string; ageLabel: string } | null {
   const cutoff = now.getTime() - 7 * 86400_000;
-  const oldMsgs = messages
-    .filter((m) => !m.deletedAt && !m.archived && m.body.trim().length > 12 && new Date(m.createdAt).getTime() <= cutoff)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  if (oldMsgs.length > 0) {
-    const dayIdx = Math.floor(now.getTime() / 86400_000) % oldMsgs.length;
-    const m = oldMsgs[dayIdx];
-    return { id: m.id, kind: "message", text: m.body, createdAt: m.createdAt };
-  }
-  const oldCards = cards.filter((c) => !c.deletedAt && !c.archived && c.title.trim() && new Date(c.createdAt).getTime() <= cutoff);
-  if (oldCards.length > 0) {
-    const dayIdx = Math.floor(now.getTime() / 86400_000) % oldCards.length;
-    const c = oldCards[dayIdx];
-    return { id: c.id, kind: "card", text: c.title, createdAt: c.createdAt };
-  }
-  return null;
+  const ageDays = (iso: string) => Math.max(1, Math.round((now.getTime() - new Date(iso).getTime()) / 86400_000));
+  const labelFor = (days: number) => {
+    for (const target of [7, 30, 90]) {
+      if (Math.abs(days - target) <= 2) return `${target} days ago`;
+    }
+    return `${days} days ago`;
+  };
+
+  const candidates: { id: string; kind: "message" | "card"; text: string; createdAt: string; days: number }[] = [
+    ...messages
+      .filter((m) => !m.deletedAt && !m.archived && m.body.trim().length > 12 && new Date(m.createdAt).getTime() <= cutoff)
+      .map((m) => ({ id: m.id, kind: "message" as const, text: m.body, createdAt: m.createdAt, days: ageDays(m.createdAt) })),
+    ...cards
+      .filter((c) => !c.deletedAt && !c.archived && c.title.trim() && new Date(c.createdAt).getTime() <= cutoff)
+      .map((c) => ({ id: c.id, kind: "card" as const, text: c.title, createdAt: c.createdAt, days: ageDays(c.createdAt) })),
+  ];
+  if (candidates.length === 0) return null;
+
+  const milestone = candidates.find((c) => [7, 30, 90].some((t) => Math.abs(c.days - t) <= 2));
+  const picked = milestone ?? candidates[Math.floor(now.getTime() / 86400_000) % candidates.length];
+  return {
+    id: picked.id,
+    kind: picked.kind,
+    text: picked.text,
+    createdAt: picked.createdAt,
+    ageLabel: labelFor(picked.days),
+  };
 }
 
 export function weeklyReflection(

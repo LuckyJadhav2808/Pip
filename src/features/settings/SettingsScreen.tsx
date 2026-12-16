@@ -418,6 +418,7 @@ export function SettingsScreen() {
         <T title="Enter to send" hint="Off: Enter adds a new line" k="enterToSend" />
         <T title="Auto-detect links" k="autoLinks" />
         <T title="Markdown in cards" k="markdown" />
+        <T title="Link previews (opt-in)" hint="Fetch public title & thumbnail for YouTube/web links when online" k="linkPreviews" />
         <label className="flex min-h-14 items-center justify-between gap-3 py-2">
           <span className="font-bold">Auto-archive done cards</span>
           <select className="input !w-36" value={s.autoArchiveDays} onChange={(e) => set("autoArchiveDays")(Number(e.target.value))}>
@@ -430,6 +431,8 @@ export function SettingsScreen() {
       </Section>
 
       <Section shown={shown} g={GROUPS[3]}>
+        <T title="Morning &amp; evening rituals" hint="Opt-in daily reminders at your Morning plan &amp; Evening wrap-up times" k="ritualsEnabled" />
+        <T title="Quick capture notification" hint="Pinned notification shade shortcut to jot a thought anytime (Android)" k="quickCaptureNotification" />
         <SettingRow
           title="Notification permission"
           hint={
@@ -487,6 +490,7 @@ export function SettingsScreen() {
         <T title="Duplicate warnings" k="smartDuplicates" disabled={!s.smart} />
         <T title="Related notes" k="smartRelated" disabled={!s.smart} />
         <T title="Tidy up" k="smartTidy" disabled={!s.smart} />
+        <T title="Auto-Collections (Save Boxes)" hint="Auto-sort shared links & notes into Watch Later, To Buy, Ideas, Health" k="autoCollections" disabled={!s.smart} />
         <SettingRow
           title="Smart Pack"
           hint={`Built-in offline engine (${aiCaps.supported ? "WASM + IDB ready" : "JS mode"}). 0 network calls.`}
@@ -597,7 +601,7 @@ export function SettingsScreen() {
         <SettingRow title="Terms" onClick={() => setDoc("terms")}>
           <span className="chip">Read</span>
         </SettingRow>
-        <SettingRow title="Version" hint="Pip 2.0.1 (100% local)" />
+        <SettingRow title="Version" hint="Pip 2.1.0 (100% local)" />
         <SettingRow title="Check for updates" hint="Download & install updates inside Pip" onClick={() => setUpdaterOpen(true)}>
           <span className="chip">Check</span>
         </SettingRow>

@@ -1,29 +1,57 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, type PanInfo } from "motion/react";
 import { format } from "date-fns";
-import { Bell, CheckCircle2, CornerUpLeft, Archive, Pin, LayoutGrid, FileText } from "lucide-react";
+import { Bell, BookmarkPlus, CheckCircle2, CornerUpLeft, Archive, ExternalLink, MessageCircle, Pin, LayoutGrid, FileText, Tag as TagIcon } from "lucide-react";
 import { toast } from "sonner";
-import { useApp } from "@/lib/store";
+import { appendPosition, ensureBoardByName, newCard, useApp } from "@/lib/store";
+import { classifyUrl, extractUrls, fetchOptInLinkPreview, type LinkPreview } from "@/lib/links";
+import { classifySaveBox } from "@/lib/collections";
+import { extractEntitiesAndTags } from "@/lib/nlp";
+import { defaultTarget } from "./MessageMenu";
+import { ReminderSheet } from "@/components/ReminderSheet";
 import type { Message } from "@/lib/types";
 import { Checkbox } from "@/components/ui";
 import { Linkify } from "@/components/Markdown";
 import { MediaImage } from "@/components/MediaImage";
 import { Lightbox } from "@/components/Lightbox";
 import { loadMediaUrl } from "@/data/media";
-import { cn, download, haptic } from "@/lib/utils";
+import { cn, download, haptic, nowIso, uid } from "@/lib/utils";
 
 type Props = {
   m: Message;
   onMenu: (m: Message) => void;
   onReply: (m: Message) => void;
+  onThread?: (m: Message) => void;
   onArchive: (m: Message) => void;
   onHighlight?: boolean;
 };
 
-export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
-  const { data, settings, update, selecting, selected, toggleSelected, openCard, profileId } = useApp();
+export function Bubble({ m, onMenu, onReply, onThread, onArchive }: Props) {
+  const { data, settings, add, update, selecting, selected, toggleSelected, openCard, profileId } = useApp();
+  const replyCount = useMemo(() => data.messages.filter((x) => !x.deletedAt && x.replyTo === m.id).length, [data.messages, m.id]);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [remOpen, setRemOpen] = useState(false);
+  const [swipeDir, setSwipeDir] = useState<"left" | "right" | null>(null);
+  const [preview, setPreview] = useState<LinkPreview | null>(null);
+  const primaryLink = useMemo(() => {
+    const urls = m.body ? extractUrls(m.body) : [];
+    return urls.length > 0 ? classifyUrl(urls[0]) : null;
+  }, [m.body]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!primaryLink || !settings.linkPreviews) {
+      setPreview(null);
+      return;
+    }
+    void fetchOptInLinkPreview(primaryLink.url, settings.linkPreviews).then((p) => {
+      if (alive) setPreview(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [primaryLink, settings.linkPreviews]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef({ x: 0, y: 0 });
   const fired = useRef(false);
@@ -44,6 +72,7 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
     if (Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 8) clear();
   };
   const dragEnd = (_: unknown, i: PanInfo) => {
+    setSwipeDir(null);
     if (i.offset.x > 70) { haptic("light"); onReply(m); }
     else if (i.offset.x < -90) onArchive(m);
   };
@@ -64,19 +93,25 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
       style={{ ["--tilt" as string]: `${tilt}deg` }}
     >
       {selecting && <span className="mb-2 mr-auto"><Checkbox checked={isSel} onChange={() => toggleSelected(m.id)} label="Select message" /></span>}
-      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center text-ink3" aria-hidden><CornerUpLeft size={18} /></div>
-      <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center text-ink3" aria-hidden><Archive size={18} /></div>
+      <div className={cn("pointer-events-none absolute inset-y-0 left-0 flex items-center text-ink3 transition-opacity", swipeDir === "right" ? "opacity-100" : "opacity-0")} aria-hidden><CornerUpLeft size={18} /></div>
+      <div className={cn("pointer-events-none absolute inset-y-0 right-0 flex items-center text-ink3 transition-opacity", swipeDir === "left" ? "opacity-100" : "opacity-0")} aria-hidden><Archive size={18} /></div>
       <motion.div
         drag={selecting ? false : "x"} dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={0.35} dragSnapToOrigin
-        onDragStart={clear} onDragEnd={dragEnd}
-        className="flex max-w-[86%] justify-end"
+        onDragStart={clear}
+        onDrag={(_, info) => {
+          if (info.offset.x > 16) setSwipeDir("right");
+          else if (info.offset.x < -16) setSwipeDir("left");
+          else setSwipeDir(null);
+        }}
+        onDragEnd={dragEnd}
+        className="flex max-w-[86%] flex-col items-end gap-1"
         style={{ touchAction: "pan-y" }}
       >
         <div
-          role="button" tabIndex={0} aria-description="Press and hold or Enter for actions"
+          role="group" aria-label="Message" aria-description="Press and hold or Enter for actions"
           onPointerDown={down} onPointerMove={move} onPointerUp={clear} onPointerCancel={clear} onClick={tapped}
           onContextMenu={(e) => { e.preventDefault(); clear(); onMenu(m); }}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (selecting) toggleSelected(m.id); else onMenu(m); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); if (selecting) toggleSelected(m.id); else onMenu(m); } }}
           className={cn("bubble select-none text-left !max-w-full", `c-${m.color}`, isSel && "ring-4 ring-[var(--ink)]")}
           style={{ WebkitTouchCallout: "none" }}
         >
@@ -146,6 +181,90 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
               </p>
             )
           )}
+          {primaryLink && (
+            <div className="mt-2 rounded-2xl bg-black/8 p-2.5 text-left">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className={cn("chip !min-h-6 !px-2 !py-0.5 text-[11px]", `c-${primaryLink.badgeColor}`)}>
+                  {primaryLink.label}
+                </span>
+                <span className="truncate text-[11px] font-bold opacity-70">{primaryLink.domain}</span>
+              </div>
+              {preview && (
+                <div className="mb-2 flex items-center gap-2">
+                  {preview.thumbnailUrl && (
+                    <img src={preview.thumbnailUrl} alt="" loading="lazy" className="h-12 w-16 flex-none rounded-lg object-cover" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 text-xs font-extrabold">{preview.title}</p>
+                    {preview.author && <p className="truncate text-[11px] opacity-75">{preview.author}</p>}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.open(primaryLink.url, "_blank", "noopener,noreferrer");
+                  }}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-full bg-black/10 px-2.5 text-xs font-extrabold"
+                >
+                  <ExternalLink size={12} /> {primaryLink.openLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const when = new Date(Date.now() + 2 * 3600_000);
+                    const now = nowIso();
+                    add("reminders", {
+                      id: uid(),
+                      title: `${primaryLink.label}: ${preview?.title || primaryLink.domain}`,
+                      remindAt: when.toISOString(),
+                      repeat: "none",
+                      done: false,
+                      refType: "message",
+                      refId: m.id,
+                      createdAt: now,
+                      updatedAt: now,
+                    });
+                    toast(`Watch reminder set for ${format(when, "h:mm a")}`);
+                  }}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-full bg-black/10 px-2.5 text-xs font-extrabold"
+                >
+                  <Bell size={12} /> Remind
+                </button>
+                {!m.cardId && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const target = ensureBoardByName(primaryLink.suggestedBoard, primaryLink.badgeColor);
+                      const c = newCard({
+                        title: (preview?.title || primaryLink.label).slice(0, 60),
+                        body: m.body,
+                        images: m.images,
+                        tags: [...new Set([...m.tags, ...primaryLink.autoTags])],
+                        color: primaryLink.badgeColor,
+                        boardId: target.boardId,
+                        columnId: target.columnId,
+                        position: appendPosition(target.columnId),
+                        messageId: m.id,
+                      });
+                      add("cards", c);
+                      update("messages", m.id, { cardId: c.id });
+                      toast(`Saved to ${primaryLink.suggestedBoard}`, {
+                        action: { label: "View", onClick: () => openCard(c.id) },
+                      });
+                    }}
+                    className="inline-flex min-h-7 items-center gap-1 rounded-full bg-black/10 px-2.5 text-xs font-extrabold"
+                  >
+                    <BookmarkPlus size={12} /> {primaryLink.suggestedBoard}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[0.72rem] font-bold opacity-75">
             {reminder && <span className="inline-flex items-center gap-1"><Bell size={11} />{format(new Date(reminder.remindAt), "MMM d, h:mm a")}</span>}
             {card && (
@@ -156,7 +275,88 @@ export function Bubble({ m, onMenu, onReply, onArchive }: Props) {
             <span>{format(new Date(m.createdAt), "h:mm a")}</span>
           </div>
         </div>
+        {!selecting && (
+          <div className="flex flex-wrap items-center justify-end gap-1 px-1">
+            {onThread && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onThread(m);
+                }}
+                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
+              >
+                <MessageCircle size={10} /> {replyCount > 0 ? `${replyCount} repl${replyCount === 1 ? "y" : "ies"}` : "Thread"}
+              </button>
+            )}
+            {!primaryLink && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemOpen(true);
+                  }}
+                  className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
+                >
+                  <Bell size={10} /> Remind
+                </button>
+            {!m.cardId && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const box = settings.smart && settings.autoCollections ? classifySaveBox(m.body) : null;
+                  const target = box ? ensureBoardByName(box.boardName, box.color) : defaultTarget();
+                  const c = newCard({
+                    title: (m.body || m.checklist[0]?.text || "Note").split("\n")[0].slice(0, 48),
+                    body: m.body,
+                    checklist: m.checklist,
+                    images: m.images,
+                    files: m.files,
+                    tags: box ? [...new Set([...m.tags, box.tag])] : m.tags,
+                    color: box ? box.color : m.color,
+                    boardId: target.boardId,
+                    columnId: target.columnId,
+                    position: appendPosition(target.columnId),
+                    messageId: m.id,
+                  });
+                  add("cards", c);
+                  update("messages", m.id, { cardId: c.id });
+                  toast(box ? `Saved to ${box.boardName}` : "Card created", {
+                    action: { label: "View", onClick: () => openCard(c.id) },
+                  });
+                }}
+                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
+              >
+                <LayoutGrid size={10} /> Make card
+              </button>
+            )}
+            {m.body.trim().length > 3 && (
+              <button
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  const res = await extractEntitiesAndTags(m.body);
+                  const nextTags = [...new Set([...m.tags, ...res.suggestedTags])];
+                  if (nextTags.length === m.tags.length) {
+                    toast("No new tags found");
+                    return;
+                  }
+                  update("messages", m.id, { tags: nextTags });
+                  toast(`Tagged: ${nextTags.map((t) => `#${t}`).join(" ")}`);
+                }}
+                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
+              >
+                <TagIcon size={10} /> Auto-tag
+              </button>
+            )}
+              </>
+            )}
+          </div>
+        )}
       </motion.div>
+      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} title={m.body.slice(0, 60)} refType="message" refId={m.id} />
       <Lightbox
         images={m.images}
         index={lightboxIdx}

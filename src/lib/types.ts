@@ -147,10 +147,12 @@ export type Settings = {
   haptics: boolean;
   enterToSend: boolean;
   autoLinks: boolean;
+  linkPreviews: boolean;
   markdown: boolean;
   defaultColor: ColorKey;
   defaultBoardId: string | null;
   autoArchiveDays: number;
+  autoCollections: boolean;
   smart: boolean;
   smartReminders: boolean;
   smartSearch: boolean;
@@ -164,6 +166,8 @@ export type Settings = {
   defaultReminderTime: string;
   planNudge: string;
   wrapNudge: string;
+  ritualsEnabled: boolean;
+  quickCaptureNotification: boolean;
   equippedSticker: string;
   imageMax: number;
   sounds: boolean;
@@ -185,10 +189,12 @@ export const DEFAULT_SETTINGS: Settings = {
   haptics: true,
   enterToSend: false,
   autoLinks: true,
+  linkPreviews: false,
   markdown: true,
   defaultColor: "none",
   defaultBoardId: null,
   autoArchiveDays: 0,
+  autoCollections: true,
   smart: true,
   smartReminders: true,
   smartSearch: true,
@@ -202,6 +208,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultReminderTime: "09:00",
   planNudge: "08:30",
   wrapNudge: "20:30",
+  ritualsEnabled: false,
+  quickCaptureNotification: false,
   equippedSticker: "base",
   imageMax: 1024,
   sounds: false,

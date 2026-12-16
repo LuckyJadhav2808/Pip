@@ -7,7 +7,10 @@ import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import { Toaster, toast } from "sonner";
 import { addDays, addHours, addMinutes, addMonths, addWeeks, set as setDate } from "date-fns";
 import { Bell, Grid2x2, KanbanSquare, MessageCircle, Plus, Timer, User, Sun, Shuffle, StickyNote } from "lucide-react";
-import { useApp, newCard, newMessage, createBoard, TEMPLATES } from "@/lib/store";
+import { useApp, newCard, newMessage, createBoard, ensureBoardByName, appendPosition, TEMPLATES } from "@/lib/store";
+import { classifyUrl, extractUrls } from "@/lib/links";
+import { classifySaveBox } from "@/lib/collections";
+import { createThumbnailDataUrl, saveMediaDataUrl } from "@/data/media";
 import { Button, Sheet, Skeletons } from "./ui";
 import { Pip, MyPip } from "./Pip";
 import { CardEditorHost } from "./CardEditor";
@@ -18,6 +21,8 @@ import { StickerSprite } from "./StickerSprite";
 import { measureStartupQuality } from "@/lib/quality";
 import { getActiveDatabase } from "@/data/database";
 import { syncWidgetSnapshot } from "@/lib/widgets";
+import { syncQuickCaptureNotification, syncRitualNotifications } from "@/lib/notifications";
+import { dayKey } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { say, APP_NAME, TAGLINE } from "@/copy/pip";
 
@@ -30,7 +35,7 @@ const TABS = [
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { ready, loadError, hydrate, settings, locked, security, lockNow } = useApp();
+  const { ready, loadError, hydrate, settings, data, plan, locked, security, lockNow } = useApp();
   const [quick, setQuick] = useState(false);
   const [splash, setSplash] = useState(true);
   const [privacyCurtain, setPrivacyCurtain] = useState(false);
@@ -174,6 +179,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     void CapApp.addListener("appUrlOpen", ({ url }) => {
       try {
         const parsed = new URL(url);
+        if (parsed.hostname === "quick-capture" || parsed.pathname === "/quick-capture") {
+          navigate("/?capture=1");
+          return;
+        }
         const target = parsed.pathname || "/";
         navigate(target);
       } catch {
@@ -187,21 +196,98 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [navigate]);
 
-  // Android share-intent receiver
+  // Android share-intent receiver (text + single/multiple images)
   useEffect(() => {
-    const onShare = (ev: Event) => {
-      const text = (ev as CustomEvent<string>).detail;
-      if (!text?.trim()) return;
+    const handlePayload = async (text: string, rawImages: string[]) => {
+      const cleanText = text.trim();
+      if (!cleanText && rawImages.length === 0) return;
       const st = useApp.getState();
-      st.add("messages", newMessage({ body: text.trim(), color: st.settings.defaultColor }));
-      toast("Shared note saved");
+      const storedImgs: string[] = [];
+      for (const dataUrl of rawImages) {
+        const thumb = await createThumbnailDataUrl(dataUrl, 320);
+        storedImgs.push(await saveMediaDataUrl(st.profileId, dataUrl, thumb));
+      }
+      const msg = newMessage({
+        body: cleanText,
+        images: storedImgs,
+        color: st.settings.defaultColor,
+      });
+      st.add("messages", msg);
+      const box = st.settings.smart && st.settings.autoCollections ? classifySaveBox(cleanText) : null;
+      const urls = extractUrls(cleanText);
+      const classified = urls[0] ? classifyUrl(urls[0]) : null;
+      if (box) {
+        const target = ensureBoardByName(box.boardName, box.color);
+        const c = newCard({
+          title: (classified?.label || cleanText.split("\n")[0] || "Saved note").slice(0, 60),
+          body: cleanText,
+          images: storedImgs,
+          tags: [...new Set([...msg.tags, box.tag])],
+          color: box.color,
+          boardId: target.boardId,
+          columnId: target.columnId,
+          position: appendPosition(target.columnId),
+          messageId: msg.id,
+        });
+        st.add("cards", c);
+        st.update("messages", msg.id, { cardId: c.id });
+        toast(`Saved to ${box.boardName}`);
+      } else if (classified && classified.platform !== "web") {
+        toast(`Saved ${classified.label}`, {
+          action: {
+            label: `Add to ${classified.suggestedBoard}`,
+            onClick: () => {
+              const target = ensureBoardByName(classified.suggestedBoard, classified.badgeColor);
+              const c = newCard({
+                title: classified.label,
+                body: cleanText,
+                images: storedImgs,
+                tags: msg.tags,
+                color: classified.badgeColor,
+                boardId: target.boardId,
+                columnId: target.columnId,
+                position: appendPosition(target.columnId),
+                messageId: msg.id,
+              });
+              useApp.getState().add("cards", c);
+              useApp.getState().update("messages", msg.id, { cardId: c.id });
+              toast(`Added to ${classified.suggestedBoard}`);
+            },
+          },
+        });
+      } else {
+        toast("Shared note saved");
+      }
       navigate("/");
     };
-    window.addEventListener("pip-share-text", onShare);
-    return () => window.removeEventListener("pip-share-text", onShare);
+
+    const onShareText = (ev: Event) => {
+      const text = (ev as CustomEvent<string>).detail ?? "";
+      void handlePayload(text, []);
+    };
+    const onSharePayload = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string; images?: string[] }>).detail;
+      if (!detail) return;
+      void handlePayload(detail.text ?? "", detail.images ?? []);
+    };
+    window.addEventListener("pip-share-text", onShareText);
+    window.addEventListener("pip-share-payload", onSharePayload);
+    return () => {
+      window.removeEventListener("pip-share-text", onShareText);
+      window.removeEventListener("pip-share-payload", onSharePayload);
+    };
   }, [navigate]);
 
   useReminderWatcher(ready);
+
+  useEffect(() => {
+    if (!ready || !settings.onboarded) return;
+    void syncQuickCaptureNotification(settings.quickCaptureNotification);
+    const today = dayKey();
+    const todayNotes = data.messages.filter((m) => !m.deletedAt && dayKey(m.createdAt) === today).length;
+    const openPriorities = (plan[today]?.priorities ?? []).filter((p) => !p.done).length;
+    void syncRitualNotifications(settings.ritualsEnabled, settings.planNudge, settings.wrapNudge, todayNotes, openPriorities);
+  }, [ready, settings.onboarded, settings.quickCaptureNotification, settings.ritualsEnabled, settings.planNudge, settings.wrapNudge, data.messages, plan]);
 
   const content =
     !ready || splash ? (
@@ -254,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <p className="overline">Pip is locked</p>
           </div>
         )}
-        <Toaster position="bottom-center" offset={104} mobileOffset={{ bottom: 104 }} closeButton={false} />
+        <Toaster position="top-center" offset={16} mobileOffset={{ top: 16 }} closeButton={false} />
       </MotionConfig>
     </LazyMotion>
   );
@@ -437,16 +523,21 @@ function nextOccurrence(iso: string, repeat: string): string {
   return n.toISOString();
 }
 
-export function snoozeReminder(id: string, kind: "10m" | "1h" | "tomorrow") {
+export function snoozeReminder(id: string, kind: "10m" | "1h" | "tonight" | "tomorrow") {
   const { update, settings } = useApp.getState();
   const now = new Date();
   const [h, m] = settings.defaultReminderTime.split(":").map(Number);
-  const when =
-    kind === "10m"
-      ? addMinutes(now, 10)
-      : kind === "1h"
-        ? addHours(now, 1)
-        : setDate(addDays(now, 1), { hours: h, minutes: m, seconds: 0, milliseconds: 0 });
+  let when: Date;
+  if (kind === "10m") {
+    when = addMinutes(now, 10);
+  } else if (kind === "1h") {
+    when = addHours(now, 1);
+  } else if (kind === "tonight") {
+    when = setDate(now, { hours: 19, minutes: 0, seconds: 0, milliseconds: 0 });
+    if (when.getTime() <= now.getTime()) when = addDays(when, 1);
+  } else {
+    when = setDate(addDays(now, 1), { hours: h || 9, minutes: m || 0, seconds: 0, milliseconds: 0 });
+  }
   update("reminders", id, { remindAt: when.toISOString(), done: false });
 }
 
@@ -465,10 +556,24 @@ function useReminderWatcher(ready: boolean) {
 
     if (Capacitor.isNativePlatform()) {
       void LocalNotifications.addListener("localNotificationActionPerformed", (ev) => {
-        const remId = ev.notification.extra?.reminderId as string | undefined;
+        const extra = ev.notification.extra as { reminderId?: string; quickCapture?: boolean; route?: string } | undefined;
+        if (extra?.quickCapture) {
+          window.location.hash = "";
+          window.history.pushState({}, "", "/?capture=1");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          return;
+        }
+        if (extra?.route) {
+          window.history.pushState({}, "", extra.route);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          return;
+        }
+        const remId = extra?.reminderId;
         if (!remId) return;
         if (ev.actionId === "done") completeReminder(remId);
-        else if (ev.actionId === "snooze") snoozeReminder(remId, "10m");
+        else if (ev.actionId === "snooze_tonight") snoozeReminder(remId, "tonight");
+        else if (ev.actionId === "snooze_tomorrow") snoozeReminder(remId, "tomorrow");
+        else if (ev.actionId === "snooze_10m" || ev.actionId === "snooze") snoozeReminder(remId, "10m");
       }).catch(() => {});
     }
 

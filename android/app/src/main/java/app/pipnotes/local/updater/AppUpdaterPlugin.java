@@ -119,19 +119,22 @@ public class AppUpdaterPlugin extends Plugin {
                 File outFile = new File(dir, "pip-update.apk");
                 if (outFile.exists()) outFile.delete();
 
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                try (InputStream in = new BufferedInputStream(conn.getInputStream(), 131072);
                      FileOutputStream out = new FileOutputStream(outFile)) {
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[131072];
                     long received = 0;
                     int lastPct = -1;
+                    long lastEmitMs = 0;
                     int read;
                     while ((read = in.read(buf)) != -1) {
                         out.write(buf, 0, read);
                         received += read;
                         if (totalBytes > 0) {
                             int pct = (int) Math.min(100, (received * 100L) / totalBytes);
-                            if (pct != lastPct) {
+                            long nowMs = System.currentTimeMillis();
+                            if (pct != lastPct && (nowMs - lastEmitMs >= 150 || pct == 100)) {
                                 lastPct = pct;
+                                lastEmitMs = nowMs;
                                 JSObject prog = new JSObject();
                                 prog.put("progress", pct);
                                 prog.put("receivedBytes", received);
@@ -141,6 +144,12 @@ public class AppUpdaterPlugin extends Plugin {
                         }
                     }
                     out.flush();
+                    out.getFD().sync();
+                    if (totalBytes > 0 && received != totalBytes) {
+                        outFile.delete();
+                        call.reject("Incomplete download (" + received + " / " + totalBytes + " bytes).");
+                        return;
+                    }
                 }
 
                 if (expectedSha256 != null && !expectedSha256.isEmpty()) {
@@ -152,10 +161,16 @@ public class AppUpdaterPlugin extends Plugin {
                     }
                 }
 
+                if (ctx.getPackageManager().getPackageArchiveInfo(outFile.getAbsolutePath(), 0) == null) {
+                    outFile.delete();
+                    call.reject("Downloaded APK package appears invalid or corrupted.");
+                    return;
+                }
+
                 Uri apkUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
                 Intent install = new Intent(Intent.ACTION_VIEW);
                 install.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 ctx.startActivity(install);
 
                 JSObject done = new JSObject();
@@ -242,6 +257,7 @@ public class AppUpdaterPlugin extends Plugin {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent", "PipNotes-Android-Updater");
+            conn.setRequestProperty("Accept-Encoding", "identity");
             int code = conn.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_TEMP
                 || code == HttpURLConnection.HTTP_MOVED_PERM

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search as SearchIcon, Sparkles, X } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { Chip, EmptyState, Page, PageHeader, Segmented } from "@/components/ui";
@@ -13,7 +13,8 @@ const RECENT = "pip-recent-searches";
 export function SearchScreen() {
   const { data, settings, openCard } = useApp();
   const navigate = useNavigate();
-  const [q, setQ] = useState("");
+  const [searchParams] = useSearchParams();
+  const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [mode, setMode] = useState<"exact" | "smart">(settings.smart && settings.smartSearch ? "smart" : "exact");
   const [scope, setScope] = useState<Scope>("all");
   const [recent, setRecent] = useState<string[]>([]);

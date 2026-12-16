@@ -15,6 +15,7 @@ import {
 import { between, extractTags, nowIso, uid } from "./utils";
 import { say } from "@/copy/pip";
 import { titleOf } from "./smart";
+import { autoTagsForText } from "./links";
 import {
   createEmptySnapshot,
   getActiveDatabase,
@@ -359,12 +360,14 @@ const stamp = () => ({ createdAt: nowIso(), updatedAt: nowIso() });
 
 export function newMessage(p: Partial<Message> & { body: string }): Message {
   const s = useApp.getState().settings;
+  const baseTags = extractTags(p.body);
+  const linkTags = s.smart && s.smartTags ? autoTagsForText(p.body) : [];
   return {
     id: uid(),
     kind: "text",
     color: s.defaultColor,
     pinned: false,
-    tags: extractTags(p.body),
+    tags: [...new Set([...baseTags, ...linkTags])],
     checklist: [],
     images: [],
     cardId: null,
@@ -374,6 +377,21 @@ export function newMessage(p: Partial<Message> & { body: string }): Message {
     ...stamp(),
     ...p,
   };
+}
+
+export function ensureBoardByName(name: string, color: ColorKey = "blush"): { boardId: string; columnId: string } {
+  const st = useApp.getState();
+  const existing = st.data.boards.find((b) => !b.deletedAt && !b.archived && b.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    const col = boardColumns(existing.id)[0];
+    if (col) return { boardId: existing.id, columnId: col.id };
+    const newCol: Column = { id: uid(), boardId: existing.id, name: "Saved", color, position: 1000, wipLimit: null, ...stamp() };
+    st.add("columns", newCol);
+    return { boardId: existing.id, columnId: newCol.id };
+  }
+  const board = createBoard(name, "todo", color);
+  const col = boardColumns(board.id)[0];
+  return { boardId: board.id, columnId: col?.id ?? "" };
 }
 
 export function newCard(p: Partial<Card>): Card {

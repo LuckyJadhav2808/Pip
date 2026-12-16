@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { toast } from "sonner";
@@ -19,7 +20,8 @@ import { appendPosition, newCard, newMessage, useApp } from "@/lib/store";
 import { Chip, IconButton, Sheet } from "@/components/ui";
 import { MediaImage } from "@/components/MediaImage";
 import { ReminderSheet } from "@/components/ReminderSheet";
-import { detectChecklist, detectDate, messageText, suggestTag } from "@/lib/smart";
+import { detectChecklist, detectNaturalReminder, messageText, suggestTag } from "@/lib/smart";
+import { summarizeToday } from "@/lib/nlp";
 import { createThumbnailDataUrl, saveMediaDataUrl } from "@/data/media";
 import { defaultTarget } from "./MessageMenu";
 import type { FileAttachment, Message } from "@/lib/types";
@@ -31,6 +33,7 @@ const SLASH_COMMANDS = [
   { cmd: "/remind", hint: "Send & set a reminder" },
   { cmd: "/board", hint: "Send straight as a card" },
   { cmd: "/tag", hint: "Insert #tag" },
+  { cmd: "/summarize", hint: "Recap today's notes & cards" },
 ] as const;
 
 export function Composer({
@@ -43,6 +46,8 @@ export function Composer({
   onDone: () => void;
 }) {
   const { data, add, update, settings, openCard, profileId } = useApp();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [text, setText] = useState("");
   const [imgs, setImgs] = useState<string[]>([]);
   const [files, setFiles] = useState<FileAttachment[]>([]);
@@ -59,6 +64,14 @@ export function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sendPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressedRef = useRef(false);
+
+  useEffect(() => {
+    if (searchParams.get("capture") === "1") {
+      setTimeout(() => inputRef.current?.focus(), 120);
+      searchParams.delete("capture");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (editing) {
@@ -100,7 +113,7 @@ export function Composer({
     [smart, settings.smartTags, text, data.messages],
   );
   const detectedDate = useMemo(
-    () => (smart && settings.smartReminders && text.length > 4 ? detectDate(text) : null),
+    () => (smart && settings.smartReminders && text.length > 4 ? detectNaturalReminder(text) : null),
     [smart, settings.smartReminders, text],
   );
   const canList = useMemo(
@@ -151,6 +164,16 @@ export function Composer({
         });
         toast("Updated");
         onDone();
+      } else if (/^\/summarize(\s+today)?$/i.test(body)) {
+        const recap = summarizeToday(data);
+        add("messages", newMessage({ body: recap, color: "lilac" }));
+        toast("Today's recap added");
+      } else if (/^(what did i save|find my|show me)\b/i.test(body)) {
+        const q = body
+          .replace(/^(what did i save( about)?|find my|show me)\s+/i, "")
+          .replace(/\?+$/, "")
+          .trim();
+        navigate(`/search?q=${encodeURIComponent(q || body)}`);
       } else {
         const msg = newMessage({
           body: listMode ? "" : body,
@@ -191,7 +214,7 @@ export function Composer({
               id: uid(),
               title: body.slice(0, 60) || "Reminder",
               remindAt: when.toISOString(),
-              repeat: "none",
+              repeat: detectedDate?.repeat ?? "none",
               done: false,
               refType: "message",
               refId: msg.id,
@@ -200,8 +223,24 @@ export function Composer({
             });
             toast(say("reminder", settings.chatter) || "Reminder set");
           } else {
-            const line = say("saved", settings.chatter);
-            if (line) toast(line);
+            if (detectedDate && detectedDate.repeat !== "none") {
+              const now = nowIso();
+              add("reminders", {
+                id: uid(),
+                title: body.slice(0, 60) || "Reminder",
+                remindAt: detectedDate.date.toISOString(),
+                repeat: detectedDate.repeat,
+                done: false,
+                refType: "message",
+                refId: msg.id,
+                createdAt: now,
+                updatedAt: now,
+              });
+              toast(`Recurring reminder set (${detectedDate.label})`);
+            } else {
+              const line = say("saved", settings.chatter);
+              if (line) toast(line);
+            }
           }
         }
         void haptic("light");
@@ -281,6 +320,8 @@ export function Composer({
       toast("Tip: long-press Send to post straight as a card");
     } else if (cmd === "/tag") {
       setText("#");
+    } else if (cmd === "/summarize") {
+      setText("/summarize today");
     }
     inputRef.current?.focus();
   };
@@ -335,7 +376,7 @@ export function Composer({
                   id: uid(),
                   title: text.trim().slice(0, 60),
                   remindAt: detectedDate.date.toISOString(),
-                  repeat: "none",
+                  repeat: detectedDate.repeat,
                   done: false,
                   refType: "message",
                   refId: "",
@@ -346,7 +387,7 @@ export function Composer({
                 setDismissed(true);
               }}
             >
-              Remind {detectedDate.label}
+              Remind {detectedDate.label}{detectedDate.repeat !== "none" ? ` (${detectedDate.repeat})` : ""}
             </Chip>
           )}
           {tagSuggestion && (

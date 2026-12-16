@@ -24,6 +24,59 @@ export function streak(days: Set<string>): number {
   return n;
 }
 
+export function forgivingStreak(
+  days: Set<string>,
+  now = new Date(),
+): { current: number; freezesEarned: number; freezesUsed: number; freezesAvailable: number } {
+  const freezesEarned = Math.floor(days.size / 7);
+  let freezesLeft = freezesEarned;
+  let freezesUsed = 0;
+  let current = 0;
+  let d = new Date(now);
+  if (!days.has(dayKey(d))) d = subDays(d, 1);
+
+  for (let i = 0; i < 365; i++) {
+    if (days.has(dayKey(d))) {
+      current++;
+      d = subDays(d, 1);
+    } else if (freezesLeft > 0) {
+      freezesLeft--;
+      freezesUsed++;
+      d = subDays(d, 1);
+    } else {
+      break;
+    }
+  }
+
+  return {
+    current,
+    freezesEarned,
+    freezesUsed,
+    freezesAvailable: Math.max(0, freezesEarned - freezesUsed),
+  };
+}
+
+export function yearlyHeatmap(
+  days: Set<string>,
+  now = new Date(),
+  weeks = 26,
+): { key: string; active: boolean }[][] {
+  const end = startOfDay(now);
+  const totalDays = weeks * 7;
+  const start = subDays(end, totalDays - 1);
+  const grid: { key: string; active: boolean }[][] = [];
+  for (let w = 0; w < weeks; w++) {
+    const col: { key: string; active: boolean }[] = [];
+    for (let r = 0; r < 7; r++) {
+      const d = addDays(start, w * 7 + r);
+      const key = dayKey(d);
+      col.push({ key, active: days.has(key) });
+    }
+    grid.push(col);
+  }
+  return grid;
+}
+
 export function weekCounts(d: Data, plan: Record<string, PlanDay>) {
   const today = startOfDay(new Date());
   return Array.from({ length: 7 }, (_, i) => {

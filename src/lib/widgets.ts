@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { activityDays, streak } from "./stats";
+import { pickResurfaceMemory } from "./smart";
 import type { DataTables } from "@/data/database";
 import type { PlanDay } from "./types";
 
@@ -9,6 +10,7 @@ export type WidgetSnapshot = {
   streak: number;
   todayCount: number;
   topTasks: { id: string; title: string; done: boolean }[];
+  rediscover?: string;
 };
 
 export function buildWidgetSnapshot(data: DataTables, plan: Record<string, PlanDay>): WidgetSnapshot {
@@ -24,11 +26,13 @@ export function buildWidgetSnapshot(data: DataTables, plan: Record<string, PlanD
     ? priorities.slice(0, 3).map((x) => ({ id: x.id, title: x.title, done: Boolean(x.done) }))
     : openCards;
 
+  const mem = pickResurfaceMemory(data.messages, data.cards);
   return {
     updatedAt: new Date().toISOString(),
     streak: streak(activityDays(data, plan)),
     todayCount: topTasks.length,
     topTasks,
+    rediscover: mem?.text.slice(0, 80),
   };
 }
 

@@ -8,13 +8,15 @@ import { archiveItem, appendPosition, newCard, useApp } from "@/lib/store";
 import { Sky } from "@/components/Sky";
 import { MyPip } from "@/components/Pip";
 import { Chip, EmptyState, IconButton } from "@/components/ui";
-import { dayLabel, greeting } from "@/lib/utils";
+import { dayLabel, greeting, nowIso, uid } from "@/lib/utils";
 import { messageText, miniSearchRank, smartRank } from "@/lib/smart";
+import { detectHabitNudge } from "@/lib/habits";
 import type { Message } from "@/lib/types";
 import { Bubble } from "./Bubble";
 import { Composer } from "./Composer";
 import { MessageMenu, convertWithToast, defaultTarget } from "./MessageMenu";
 import { Drawer, TidySheet } from "./Extras";
+import { ThreadSheet } from "@/components/ThreadSheet";
 import { say } from "@/copy/pip";
 
 const FILTERS = ["all", "inbox", "photos", "lists", "reminders", "pinned"] as const;
@@ -27,14 +29,21 @@ export function ChatScreen() {
   const [menu, setMenu] = useState<Message | null>(null);
   const [reply, setReply] = useState<Message | null>(null);
   const [edit, setEdit] = useState<Message | null>(null);
+  const [threadParent, setThreadParent] = useState<Message | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [tidy, setTidy] = useState(false);
+  const [dismissedNudge, setDismissedNudge] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const endRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
 
+  const habitNudge = useMemo(
+    () => (settings.smart && settings.smartReminders ? detectHabitNudge(data.messages, data.reminders) : null),
+    [data.messages, data.reminders, settings.smart, settings.smartReminders],
+  );
+
   const all = useMemo(
-    () => data.messages.filter((m) => !m.deletedAt && !m.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    () => data.messages.filter((m) => !m.deletedAt && !m.archived && !m.replyTo).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [data.messages],
   );
   const remindedIds = useMemo(() => new Set(data.reminders.filter((r) => !r.done && r.refType === "message").map((r) => r.refId)), [data.reminders]);
@@ -186,6 +195,38 @@ export function ChatScreen() {
       )}
 
       <main ref={listRef} className="relative z-10 flex flex-col gap-2.5 px-4 pb-64 pt-4" aria-live="polite">
+        {habitNudge && dismissedNudge !== habitNudge.id && (
+          <div className="surface flex flex-col gap-2 p-3 s-butter">
+            <p className="text-sm font-extrabold">{habitNudge.message}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="chip c-none"
+                onClick={() => {
+                  const now = nowIso();
+                  add("reminders", {
+                    id: uid(),
+                    title: `Weekly #${habitNudge.tag}`,
+                    remindAt: habitNudge.suggestedDate.toISOString(),
+                    repeat: "weekly",
+                    done: false,
+                    refType: null,
+                    refId: null,
+                    createdAt: now,
+                    updatedAt: now,
+                  });
+                  setDismissedNudge(habitNudge.id);
+                  toast(`Weekly #${habitNudge.tag} reminder set`);
+                }}
+              >
+                Set weekly
+              </button>
+              <button type="button" className="chip" onClick={() => setDismissedNudge(habitNudge.id)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {list.length === 0 && (
           filter === "inbox" && !chatQuery ? (
             <EmptyState mood="party" title="Inbox zero!" body="Everything is sorted into cards or archived. Nice work!" />
@@ -215,7 +256,7 @@ export function ChatScreen() {
                   {showDay && (
                     <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
                   )}
-                  <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onArchive={(x) => archiveItem("messages", x.id)} />
+                  <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onThread={setThreadParent} onArchive={(x) => archiveItem("messages", x.id)} />
                 </div>
               );
             })}
@@ -226,7 +267,7 @@ export function ChatScreen() {
               {(i === 0 || !isSameDay(new Date(list[i - 1].createdAt), new Date(m.createdAt))) && (
                 <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
               )}
-              <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onArchive={(x) => archiveItem("messages", x.id)} />
+              <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onThread={setThreadParent} onArchive={(x) => archiveItem("messages", x.id)} />
             </Fragment>
           ))
         )}
@@ -254,6 +295,7 @@ export function ChatScreen() {
       )}
 
       <MessageMenu m={menu} onClose={() => setMenu(null)} onReply={(m) => { setReply(m); setEdit(null); }} onEdit={(m) => { setEdit(m); setReply(null); }} />
+      <ThreadSheet parent={threadParent} onClose={() => setThreadParent(null)} />
       <Drawer open={drawer} onClose={() => setDrawer(false)} />
       <TidySheet open={tidy} onClose={() => setTidy(false)} />
     </div>
