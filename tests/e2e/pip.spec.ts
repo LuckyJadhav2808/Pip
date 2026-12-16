@@ -125,6 +125,7 @@ test.describe("Pip E2E, Security, Network & Accessibility Audit", () => {
     for (const r of routes) {
       await page.goto(r.path);
       await page.getByRole("navigation", { name: "Main" }).waitFor({ state: "visible" });
+      await page.getByRole("heading", { level: 1 }).waitFor({ state: "visible" });
       const axe = await new AxeBuilder({ page }).disableRules(["color-contrast"]).analyze();
       expect(axe.violations, `Axe violations on ${r.path}`).toEqual([]);
     }

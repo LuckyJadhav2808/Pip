@@ -27,9 +27,9 @@ const DesignScreen = lazy(() => import("@/features/design/DesignScreen").then((m
 
 function RouteFallback() {
   return (
-    <div className="px-4 pt-12">
+    <main className="px-4 pt-12">
       <Skeletons n={3} h={72} />
-    </div>
+    </main>
   );
 }
 
