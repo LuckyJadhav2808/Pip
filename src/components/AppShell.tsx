@@ -340,7 +340,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <p className="overline">Pip is locked</p>
           </div>
         )}
-        <Toaster position="top-center" offset={16} mobileOffset={{ top: 16 }} closeButton={false} />
+        <Toaster
+          position="top-center"
+          offset="calc(var(--safe-t, 0px) + 62px)"
+          mobileOffset={{ top: "calc(var(--safe-t, 0px) + 62px)" }}
+          closeButton={false}
+        />
       </MotionConfig>
     </LazyMotion>
   );

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
+import { format } from "date-fns";
 import { toast } from "sonner";
 import {
   ArrowUp,
@@ -121,10 +122,10 @@ export function Composer({
     [smart, settings.smartChecklist, listMode, text],
   );
 
-  // /slash command palette
+  // /slash command palette (visible while typing the command token)
   const slashMatches = useMemo(() => {
-    if (!text.startsWith("/")) return [];
-    const q = text.split(/\s/)[0].toLowerCase();
+    if (!text.startsWith("/") || /\s/.test(text)) return [];
+    const q = text.toLowerCase();
     return SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q));
   }, [text]);
 
@@ -168,6 +169,36 @@ export function Composer({
         const recap = summarizeToday(data);
         add("messages", newMessage({ body: recap, color: "lilac" }));
         toast("Today's recap added");
+      } else if (/^\/remind(\s+|$)/i.test(body)) {
+        const remBody = body.replace(/^\/remind\s*/i, "").trim();
+        if (!remBody) {
+          setText("");
+          setRemOpen(true);
+          return;
+        }
+        const parsed = detectNaturalReminder(remBody);
+        const when = parsed?.date ?? new Date(Date.now() + 3600_000);
+        const msg = newMessage({
+          body: remBody,
+          color: settings.defaultColor,
+          replyTo: replyTo?.id ?? null,
+        });
+        add("messages", msg);
+        const now = nowIso();
+        add("reminders", {
+          id: uid(),
+          title: remBody.slice(0, 60),
+          remindAt: when.toISOString(),
+          repeat: parsed?.repeat ?? "none",
+          done: false,
+          refType: "message",
+          refId: msg.id,
+          createdAt: now,
+          updatedAt: now,
+        });
+        toast(say("reminder", settings.chatter) || "Reminder set", {
+          description: format(when, "EEE d MMM, h:mm a"),
+        });
       } else if (/^(what did i save|find my|show me)\b/i.test(body)) {
         const q = body
           .replace(/^(what did i save( about)?|find my|show me)\s+/i, "")
@@ -313,7 +344,8 @@ export function Composer({
       setListMode(true);
       setText("");
     } else if (cmd === "/remind") {
-      setText("");
+      const rest = text.replace(/^\/\S*\s*/, "").trim();
+      setText(rest);
       setRemOpen(true);
     } else if (cmd === "/board") {
       setText("");
@@ -340,7 +372,37 @@ export function Composer({
       className="fixed left-1/2 z-30 w-[min(100%,560px)] -translate-x-1/2 px-3"
       style={{ bottom: "calc(92px + var(--safe-b))" }}
     >
-      {/* Smart / clipboard / slash / wiki-link suggestions */}
+      {/* Slash commands floating palette */}
+      {!dismissed && slashMatches.length > 0 && (
+        <div
+          role="listbox"
+          aria-label="Slash commands"
+          className="mb-2 overflow-hidden rounded-2xl border border-[var(--hair)] bg-[var(--paper)] p-1.5 shadow-[var(--shadow-lg)]"
+        >
+          <p className="px-2.5 pb-1 pt-0.5 text-[11px] font-extrabold uppercase tracking-wider text-ink2">
+            Commands
+          </p>
+          <div className="flex flex-col gap-1">
+            {slashMatches.map((c) => (
+              <button
+                key={c.cmd}
+                type="button"
+                role="option"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => applySlash(c.cmd)}
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--cream)] active:bg-[var(--cream)]"
+              >
+                <span className="rounded-lg bg-[var(--ink)] px-2 py-0.5 font-mono text-xs font-extrabold text-[var(--cream)]">
+                  {c.cmd}
+                </span>
+                <span className="flex-1 text-sm font-bold text-ink">{c.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Smart / clipboard / wiki-link suggestions */}
       {!dismissed && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
           {clipText && (
@@ -356,11 +418,6 @@ export function Composer({
               Save copied text?
             </Chip>
           )}
-          {slashMatches.map((c) => (
-            <Chip key={c.cmd} color="lilac" onClick={() => applySlash(c.cmd)}>
-              {c.cmd} · {c.hint}
-            </Chip>
-          ))}
           {wikiMatch?.candidates.map((c) => (
             <Chip key={c.id} color="sky" onClick={() => insertWikiLink(c.title)}>
               [[{c.title.slice(0, 24)}]]
@@ -408,7 +465,7 @@ export function Composer({
       )}
 
       {(replyTo || editing) && (
-        <div className="mb-1.5 flex items-center justify-between rounded-2xl bg-[var(--card)] px-3 py-1.5 text-sm shadow">
+        <div className="mb-1.5 flex items-center justify-between rounded-2xl bg-[var(--paper)] px-3 py-1.5 text-sm shadow">
           <span className="truncate font-bold text-ink2">
             {editing ? "Editing note" : `Replying to: ${replyTo?.body.slice(0, 40) || "note"}`}
           </span>
@@ -444,7 +501,7 @@ export function Composer({
         </div>
       )}
 
-      <div className="flex items-end gap-1.5 rounded-[28px] border border-[var(--hair)] bg-[var(--card)] p-1.5 shadow-[var(--shadow)]">
+      <div className="flex items-end gap-1.5 rounded-[28px] border border-[var(--hair)] bg-[var(--paper)] p-1.5 shadow-[var(--shadow)]">
         <IconButton label="Add attachment or tool" onPointerDown={(e) => e.preventDefault()} onClick={() => setAttachOpen(true)}>
           <Plus size={20} />
         </IconButton>
@@ -627,7 +684,14 @@ export function Composer({
         </div>
       </Sheet>
 
-      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} title={text.trim() || "Reminder"} refType="message" refId="" />
+      <ReminderSheet
+        open={remOpen}
+        onClose={() => setRemOpen(false)}
+        title={text.trim() || "Reminder"}
+        refType="message"
+        refId=""
+        onSaved={() => setText("")}
+      />
     </div>
   );
 }

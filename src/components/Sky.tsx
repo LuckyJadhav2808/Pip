@@ -35,8 +35,8 @@ export function Sky({ height = 190 }: { height?: number }) {
   const top = night ? "#2b2a52" : dusk ? "#ffcfb0" : "#bfe0ff";
   const t = night ? ((hour + 4.5) % 24) / 10 : (hour - 5.5) / 14;
   const p = Math.min(1, Math.max(0, night ? (hour >= 19.5 ? hour - 19.5 : hour + 4.5) / 10 : t));
-  const cx = 30 + p * 330;
-  const cy = 120 - Math.sin(p * Math.PI) * 85;
+  const cx = 105 + p * 155;
+  const cy = 44 - Math.sin(p * Math.PI) * 18;
   const month = new Date().getMonth();
   const isAutumnOrWinter = month >= 9 || month <= 1;
 

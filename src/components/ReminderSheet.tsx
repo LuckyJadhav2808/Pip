@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { format, addHours, addDays, set } from "date-fns";
 import { detectDate } from "@/lib/smart";
-import { useApp } from "@/lib/store";
+import { newMessage, useApp } from "@/lib/store";
 import { uid, nowIso } from "@/lib/utils";
 import type { Reminder } from "@/lib/types";
 import { say } from "@/copy/pip";
@@ -25,9 +25,10 @@ type Props = {
   refId?: string;
   /** when provided, only picks a time and does not create a reminder */
   onPick?: (date: Date, repeat: Reminder["repeat"]) => void;
+  onSaved?: () => void;
 };
 
-export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick }: Props) {
+export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick, onSaved }: Props) {
   const { add, settings } = useApp();
   const [text, setText] = useState(title);
   const [when, setWhen] = useState("");
@@ -58,13 +59,20 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
       onClose();
       return;
     }
+    let finalRefId = refId ?? null;
+    if (refType === "message" && !finalRefId) {
+      const msg = newMessage({ body: text.trim() || "Reminder", color: settings.defaultColor });
+      add("messages", msg);
+      finalRefId = msg.id;
+    }
     const r: Reminder = {
       id: uid(), title: text.trim() || "Reminder", remindAt: date.toISOString(), repeat, done: false,
-      refType: refType ?? null, refId: refId ?? null, createdAt: nowIso(), updatedAt: nowIso(),
+      refType: refType ?? null, refId: finalRefId, createdAt: nowIso(), updatedAt: nowIso(),
     };
     add("reminders", r);
     toast(say("reminder", settings.chatter) || "Reminder set", { description: format(date, "EEE d MMM, h:mm a") });
     if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
+    onSaved?.();
     onClose();
   };
 
