@@ -163,6 +163,10 @@ export function Composer({
           files,
           tags: [...new Set((body.match(/#([a-z0-9_-]+)/gi) ?? []).map((s) => s.slice(1).toLowerCase()))],
         });
+        const nextTitle = (body || checklistItems[0]?.text || "Reminder").slice(0, 60);
+        data.reminders
+          .filter((r) => r.refType === "message" && r.refId === editing.id)
+          .forEach((r) => update("reminders", r.id, { title: nextTitle }));
         toast("Updated");
         onDone();
       } else if (/^\/summarize(\s+today)?$/i.test(body)) {

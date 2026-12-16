@@ -25,11 +25,12 @@ type Props = {
   refId?: string;
   /** when provided, only picks a time and does not create a reminder */
   onPick?: (date: Date, repeat: Reminder["repeat"]) => void;
+  editingReminder?: Reminder | null;
   onSaved?: () => void;
 };
 
-export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick, onSaved }: Props) {
-  const { add, settings } = useApp();
+export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick, editingReminder, onSaved }: Props) {
+  const { add, update, settings } = useApp();
   const [text, setText] = useState(title);
   const [when, setWhen] = useState("");
   const [nl, setNl] = useState("");
@@ -37,13 +38,20 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
 
   useEffect(() => {
     if (!open) return;
+    if (editingReminder) {
+      setText(editingReminder.title);
+      setWhen(toLocalInput(new Date(editingReminder.remindAt)));
+      setNl("");
+      setRepeat(editingReminder.repeat);
+      return;
+    }
     setText(title);
     setNl("");
     setRepeat("none");
     const [h, m] = settings.defaultReminderTime.split(":").map(Number);
     const base = detectDate(title)?.date ?? addHours(new Date(), 1);
     setWhen(toLocalInput(title && detectDate(title) ? base : base.getHours() >= 21 ? set(addDays(new Date(), 1), { hours: h, minutes: m }) : base));
-  }, [open, title, settings.defaultReminderTime]);
+  }, [open, title, settings.defaultReminderTime, editingReminder]);
 
   const parse = (v: string) => {
     setNl(v);
@@ -59,14 +67,30 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
       onClose();
       return;
     }
+    const nextTitle = text.trim() || "Reminder";
+    if (editingReminder) {
+      update("reminders", editingReminder.id, {
+        title: nextTitle,
+        remindAt: date.toISOString(),
+        repeat,
+        done: false,
+      });
+      if (editingReminder.refType === "message" && editingReminder.refId) {
+        update("messages", editingReminder.refId, { body: nextTitle });
+      }
+      toast("Reminder updated", { description: format(date, "EEE d MMM, h:mm a") });
+      onSaved?.();
+      onClose();
+      return;
+    }
     let finalRefId = refId ?? null;
     if (refType === "message" && !finalRefId) {
-      const msg = newMessage({ body: text.trim() || "Reminder", color: settings.defaultColor });
+      const msg = newMessage({ body: nextTitle, color: settings.defaultColor });
       add("messages", msg);
       finalRefId = msg.id;
     }
     const r: Reminder = {
-      id: uid(), title: text.trim() || "Reminder", remindAt: date.toISOString(), repeat, done: false,
+      id: uid(), title: nextTitle, remindAt: date.toISOString(), repeat, done: false,
       refType: refType ?? null, refId: finalRefId, createdAt: nowIso(), updatedAt: nowIso(),
     };
     add("reminders", r);
@@ -84,7 +108,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
   ];
 
   return (
-    <Sheet open={open} onClose={onClose} title={onPick ? "Remind me" : "New reminder"} footer={<Button className="w-full" onClick={save}>{onPick ? "Set time" : "Save reminder"}</Button>}>
+    <Sheet open={open} onClose={onClose} title={onPick ? "Remind me" : editingReminder ? "Edit reminder" : "New reminder"} footer={<Button className="w-full" onClick={save}>{onPick ? "Set time" : editingReminder ? "Save changes" : "Save reminder"}</Button>}>
       <div className="flex flex-col gap-4">
         {!onPick && <input className="input" placeholder="Remind me to…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Reminder title" />}
         <input className="input" placeholder='Try "tomorrow 5pm" or "next friday"' value={nl} onChange={(e) => parse(e.target.value)} aria-label="Natural language date" />

@@ -2,13 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, type PanInfo } from "motion/react";
 import { format } from "date-fns";
-import { Bell, BookmarkPlus, CheckCircle2, CornerUpLeft, Archive, ExternalLink, MessageCircle, Pin, LayoutGrid, FileText, Tag as TagIcon } from "lucide-react";
+import { Bell, BookmarkPlus, CheckCircle2, CornerUpLeft, Archive, ExternalLink, MessageCircle, Pin, LayoutGrid, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { appendPosition, ensureBoardByName, newCard, useApp } from "@/lib/store";
 import { classifyUrl, extractUrls, fetchOptInLinkPreview, type LinkPreview } from "@/lib/links";
-import { classifySaveBox } from "@/lib/collections";
-import { extractEntitiesAndTags } from "@/lib/nlp";
-import { defaultTarget } from "./MessageMenu";
 import { ReminderSheet } from "@/components/ReminderSheet";
 import type { Message } from "@/lib/types";
 import { Checkbox } from "@/components/ui";
@@ -266,7 +263,26 @@ export function Bubble({ m, onMenu, onReply, onThread, onArchive }: Props) {
             </div>
           )}
           <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[0.72rem] font-bold opacity-75">
-            {reminder && <span className="inline-flex items-center gap-1"><Bell size={11} />{format(new Date(reminder.remindAt), "MMM d, h:mm a")}</span>}
+            {reminder && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setRemOpen(true); }}
+                aria-label="Edit reminder"
+                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-black/10 px-2 font-extrabold"
+              >
+                <Bell size={11} />{format(new Date(reminder.remindAt), "MMM d, h:mm a")}
+              </button>
+            )}
+            {replyCount > 0 && onThread && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onThread(m); }}
+                aria-label="Open thread"
+                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-black/10 px-2 font-extrabold"
+              >
+                <MessageCircle size={11} /> {replyCount}
+              </button>
+            )}
             {card && (
               <button className="inline-flex min-h-6 items-center gap-1 rounded-full bg-black/10 px-2 font-extrabold" onClick={(e) => { e.stopPropagation(); openCard(card.id); }} aria-label="Open linked card">
                 {card.doneAt ? <CheckCircle2 size={11} /> : <LayoutGrid size={11} />} Card
@@ -275,88 +291,8 @@ export function Bubble({ m, onMenu, onReply, onThread, onArchive }: Props) {
             <span>{format(new Date(m.createdAt), "h:mm a")}</span>
           </div>
         </div>
-        {!selecting && (
-          <div className="flex flex-wrap items-center justify-end gap-1 px-1">
-            {onThread && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onThread(m);
-                }}
-                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
-              >
-                <MessageCircle size={10} /> {replyCount > 0 ? `${replyCount} repl${replyCount === 1 ? "y" : "ies"}` : "Thread"}
-              </button>
-            )}
-            {!primaryLink && (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setRemOpen(true);
-                  }}
-                  className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
-                >
-                  <Bell size={10} /> Remind
-                </button>
-            {!m.cardId && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const box = settings.smart && settings.autoCollections ? classifySaveBox(m.body) : null;
-                  const target = box ? ensureBoardByName(box.boardName, box.color) : defaultTarget();
-                  const c = newCard({
-                    title: (m.body || m.checklist[0]?.text || "Note").split("\n")[0].slice(0, 48),
-                    body: m.body,
-                    checklist: m.checklist,
-                    images: m.images,
-                    files: m.files,
-                    tags: box ? [...new Set([...m.tags, box.tag])] : m.tags,
-                    color: box ? box.color : m.color,
-                    boardId: target.boardId,
-                    columnId: target.columnId,
-                    position: appendPosition(target.columnId),
-                    messageId: m.id,
-                  });
-                  add("cards", c);
-                  update("messages", m.id, { cardId: c.id });
-                  toast(box ? `Saved to ${box.boardName}` : "Card created", {
-                    action: { label: "View", onClick: () => openCard(c.id) },
-                  });
-                }}
-                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
-              >
-                <LayoutGrid size={10} /> Make card
-              </button>
-            )}
-            {m.body.trim().length > 3 && (
-              <button
-                type="button"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  const res = await extractEntitiesAndTags(m.body);
-                  const nextTags = [...new Set([...m.tags, ...res.suggestedTags])];
-                  if (nextTags.length === m.tags.length) {
-                    toast("No new tags found");
-                    return;
-                  }
-                  update("messages", m.id, { tags: nextTags });
-                  toast(`Tagged: ${nextTags.map((t) => `#${t}`).join(" ")}`);
-                }}
-                className="inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--paper)] px-2 text-[11px] font-bold text-[var(--ink-2)] shadow-sm"
-              >
-                <TagIcon size={10} /> Auto-tag
-              </button>
-            )}
-              </>
-            )}
-          </div>
-        )}
       </motion.div>
-      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} title={m.body.slice(0, 60)} refType="message" refId={m.id} />
+      <ReminderSheet open={remOpen} onClose={() => setRemOpen(false)} title={m.body.slice(0, 60)} refType="message" refId={m.id} editingReminder={reminder ?? null} />
       <Lightbox
         images={m.images}
         index={lightboxIdx}

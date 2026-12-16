@@ -294,7 +294,7 @@ export function ChatScreen() {
         <Composer editing={edit} replyTo={reply} onDone={() => { setEdit(null); setReply(null); }} />
       )}
 
-      <MessageMenu m={menu} onClose={() => setMenu(null)} onReply={(m) => { setReply(m); setEdit(null); }} onEdit={(m) => { setEdit(m); setReply(null); }} />
+      <MessageMenu m={menu} onClose={() => setMenu(null)} onReply={(m) => { setReply(m); setEdit(null); }} onEdit={(m) => { setEdit(m); setReply(null); }} onThread={(m) => setThreadParent(m)} />
       <ThreadSheet parent={threadParent} onClose={() => setThreadParent(null)} />
       <Drawer open={drawer} onClose={() => setDrawer(false)} />
       <TidySheet open={tidy} onClose={() => setTidy(false)} />
