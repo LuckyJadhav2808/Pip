@@ -24,6 +24,7 @@ import {
 import { useApp } from "@/lib/store";
 import { Button, Chip, ColorPicker, Page, PageHeader, Segmented, SettingRow, Sheet, Tile, Toggle } from "@/components/ui";
 import { MyPip } from "@/components/Pip";
+import { UpdaterSheet } from "@/components/UpdaterSheet";
 import { clearVectorCache, messageText } from "@/lib/smart";
 import { download } from "@/lib/utils";
 import { getActiveDatabase } from "@/data/database";
@@ -132,6 +133,7 @@ export function SettingsScreen() {
   const [restoreInfo, setRestoreInfo] = useState<BackupInspection | null>(null);
   const [restorePass, setRestorePass] = useState("");
   const [erase, setErase] = useState(false);
+  const [updaterOpen, setUpdaterOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [aiProgress, setAiProgress] = useState<number | null>(null);
@@ -549,6 +551,9 @@ export function SettingsScreen() {
           <span className="chip">★</span>
         </SettingRow>
         <SettingRow title="Version" hint="Pip 1.0.0 (100% local)" />
+        <SettingRow title="Check for updates" hint="Download & install updates inside Pip" onClick={() => setUpdaterOpen(true)}>
+          <span className="chip">Check</span>
+        </SettingRow>
       </Section>
       {shown.length === 0 && <p className="py-10 text-center text-ink2">No settings match “{q}”.</p>}
 
@@ -669,6 +674,7 @@ export function SettingsScreen() {
         </p>
         <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type ERASE" />
       </Sheet>
+      <UpdaterSheet open={updaterOpen} onClose={() => setUpdaterOpen(false)} />
     </Page>
   );
 }

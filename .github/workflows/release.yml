@@ -4,11 +4,48 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: write
+
 jobs:
-  release-please:
+  release-android-assets:
     runs-on: ubuntu-latest
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Generate update.json manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk pip-android.apk
+          SHA=$(sha256sum pip-android.apk | awk '{print $1}')
+          VER=${TAG#v}
+          cat <<EOF > update.json
+          {
+            "version": "${VER}",
+            "apkUrl": "https://github.com/${REPO}/releases/download/${TAG}/pip-android.apk",
+            "sha256": "${SHA}",
+            "notes": "Pip ${TAG} release"
+          }
+          EOF
+      - name: Upload APK and update.json to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            pip-android.apk
+            update.json
