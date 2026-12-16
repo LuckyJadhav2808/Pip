@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "ios/**", "capacitor.config.ts"]
+    paths: ["src/**", "ios/**", "capacitor.config.ts", ".github/workflows/ios-beta.yml"]
 
 jobs:
-  ios-beta:
+  ios-build-check:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +15,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build
+      - name: Sync iOS Capacitor project
+        run: |
+          if [ ! -d ios ]; then
+            npm install @capacitor/ios@^7.0.0 --no-save --legacy-peer-deps
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+  ios-beta:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
       - run: npm run build
       - run: npx cap sync ios
       - uses: ruby/setup-ruby@v1
