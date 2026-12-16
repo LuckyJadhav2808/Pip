@@ -15,8 +15,9 @@ async function completeOnboarding(page: import("@playwright/test").Page, navigat
   // Profile step
   await page.getByLabel("Nickname").fill("Alex");
   await page.getByRole("button", { name: "Continue" }).click();
-  // 4 permission cards
-  for (let i = 0; i < 4; i++) {
+  // 4 permission cards (wait for each card heading so AnimatePresence mode="wait" doesn't double-click exiting Skip)
+  for (const title of ["Gentle reminders", "Photos & camera", "Voice notes", "App lock"]) {
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await page.getByRole("button", { name: "Skip" }).click();
   }
   // Smart step
