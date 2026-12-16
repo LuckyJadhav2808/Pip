@@ -181,7 +181,7 @@ describe("Multi-profile isolation", () => {
       { id: "c-old", title: "old", body: "", color: "none", tags: [], checklist: [], images: [], boardId: null, columnId: null, dueAt: null, doneAt: null, position: 1, messageId: null, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
     ];
     snap.boards = [
-      { id: "b-old", name: "old", icon: "📋", color: "none", view: "board", position: 1, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
+      { id: "b-old", name: "old", color: "none", template: "kanban", position: 1, archived: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
     ];
     snap.spaces = [
       { id: "s-old", name: "old", template: "desk", position: 1, locked: false, deletedAt: oldDeleted, createdAt: oldDeleted, updatedAt: oldDeleted },
