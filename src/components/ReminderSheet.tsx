@@ -5,6 +5,7 @@ import { format, addHours, addDays, set } from "date-fns";
 import { detectDate } from "@/lib/smart";
 import { newMessage, useApp } from "@/lib/store";
 import { uid, nowIso } from "@/lib/utils";
+import { ensureNotificationPermission } from "@/lib/notifications";
 import type { Reminder } from "@/lib/types";
 import { say } from "@/copy/pip";
 import { Button, Chip, Sheet } from "./ui";
@@ -95,7 +96,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
     };
     add("reminders", r);
     toast(say("reminder", settings.chatter) || "Reminder set", { description: format(date, "EEE d MMM, h:mm a") });
-    if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
+    void ensureNotificationPermission();
     onSaved?.();
     onClose();
   };

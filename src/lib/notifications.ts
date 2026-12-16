@@ -11,6 +11,26 @@ function hashIdToInt(id: string): number {
   return Math.abs(h) % 2_000_000_000;
 }
 
+export async function ensureNotificationPermission(): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display === "granted") return true;
+      const req = await LocalNotifications.requestPermissions();
+      return req.display === "granted";
+    } catch {
+      return false;
+    }
+  }
+  if (typeof Notification !== "undefined") {
+    if (Notification.permission === "granted") return true;
+    if (Notification.permission === "default") {
+      return (await Notification.requestPermission()) === "granted";
+    }
+  }
+  return false;
+}
+
 export async function scheduleNativeReminder(r: Reminder): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   const nid = hashIdToInt(r.id);
@@ -20,13 +40,24 @@ export async function scheduleNativeReminder(r: Reminder): Promise<void> {
     const at = new Date(r.remindAt);
     if (isNaN(at.getTime()) || at.getTime() <= Date.now()) return;
 
+    const granted = await ensureNotificationPermission();
+    if (!granted) return;
+
+    const everyMap: Record<Reminder["repeat"], "day" | "week" | "month" | undefined> = {
+      none: undefined,
+      daily: "day",
+      weekly: "week",
+      monthly: "month",
+    };
+    const every = everyMap[r.repeat];
+
     await LocalNotifications.schedule({
       notifications: [
         {
           id: nid,
           title: "Pip reminder",
           body: r.title,
-          schedule: { at, allowWhileIdle: true },
+          schedule: every ? { at, allowWhileIdle: true, every } : { at, allowWhileIdle: true },
           extra: { reminderId: r.id },
           actionTypeId: "PIP_REMINDER",
         },
