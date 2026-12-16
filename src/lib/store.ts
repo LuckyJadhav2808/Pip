@@ -40,6 +40,8 @@ import {
   wipeProfileSecurity,
   type ProfileSecurityConfig,
 } from "@/auth/lockManager";
+import { syncWidgetSnapshot } from "./widgets";
+import { cancelNativeReminder, reconcileNativeReminders, scheduleNativeReminder } from "./notifications";
 import { logInfo } from "./logger";
 
 const EMPTY: DataTables = {
@@ -100,9 +102,17 @@ type State = {
   replaceAll: (b: DatabaseSnapshot) => void;
 };
 
-function persist(updater: (prev: DatabaseSnapshot) => DatabaseSnapshot) {
+let widgetTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleWidgetSync(data: DataTables, plan: Record<string, PlanDay>) {
+  if (widgetTimer) clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(() => {
+    void syncWidgetSnapshot(data, plan);
+  }, 300);
+}
+
+function persist(updater: (prev: DatabaseSnapshot) => DatabaseSnapshot, changedKeys?: (keyof DatabaseSnapshot)[]) {
   const db = getActiveDatabase();
-  if (db) db.scheduleWrite(updater);
+  if (db) db.scheduleWrite(updater, changedKeys);
 }
 
 export const useApp = create<State>((set, get) => ({
@@ -179,6 +189,8 @@ export const useApp = create<State>((set, get) => ({
         selected: [],
       });
       logInfo("hydrate", { profileId, locked: security.enabled });
+      void syncWidgetSnapshot(get().data, get().plan);
+      void reconcileNativeReminders(get().data.reminders);
     } catch {
       set({ loadError: true });
     }
@@ -257,7 +269,9 @@ export const useApp = create<State>((set, get) => ({
 
   add: (k, item) => {
     set((s) => ({ data: { ...s.data, [k]: [...s.data[k], item] } }));
-    persist((prev) => ({ ...prev, [k]: [...prev[k], item] }));
+    persist((prev) => ({ ...prev, [k]: [...prev[k], item] }), [k]);
+    if (k === "reminders") void scheduleNativeReminder(item as EntityMap["reminders"]);
+    if (k === "cards" || k === "focus") scheduleWidgetSync(get().data, get().plan);
   },
 
   update: (k, id, patch) => {
@@ -271,7 +285,12 @@ export const useApp = create<State>((set, get) => ({
     persist((prev) => ({
       ...prev,
       [k]: (prev[k] as { id: string }[]).map((x) => (x.id === id ? { ...x, ...full } : x)),
-    }));
+    }), [k]);
+    if (k === "reminders") {
+      const updated = get().data.reminders.find((r) => r.id === id);
+      if (updated) void scheduleNativeReminder(updated);
+    }
+    if (k === "cards" || k === "focus") scheduleWidgetSync(get().data, get().plan);
   },
 
   remove: (k, id) => {
@@ -281,7 +300,9 @@ export const useApp = create<State>((set, get) => ({
     persist((prev) => ({
       ...prev,
       [k]: (prev[k] as { id: string }[]).filter((x) => x.id !== id),
-    }));
+    }), [k]);
+    if (k === "reminders") void cancelNativeReminder(id);
+    if (k === "cards" || k === "focus") scheduleWidgetSync(get().data, get().plan);
   },
 
   setSetting: (key, value) => {
@@ -319,7 +340,8 @@ export const useApp = create<State>((set, get) => ({
     persist((prev) => ({
       ...prev,
       plan: { ...prev.plan, [day]: next },
-    }));
+    }), ["plan"]);
+    scheduleWidgetSync(get().data, get().plan);
   },
 
   openCard: (id) => set({ cardId: id }),

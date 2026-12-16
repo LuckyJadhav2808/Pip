@@ -17,6 +17,7 @@ import { LockScreen } from "./LockScreen";
 import { StickerSprite } from "./StickerSprite";
 import { measureStartupQuality } from "@/lib/quality";
 import { getActiveDatabase } from "@/data/database";
+import { syncWidgetSnapshot } from "@/lib/widgets";
 import { cn } from "@/lib/utils";
 import { say, APP_NAME, TAGLINE } from "@/copy/pip";
 
@@ -84,12 +85,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     const onVis = () => {
       if (document.visibilityState === "hidden") {
         document.documentElement.dataset.paused = "1";
+        const st = useApp.getState();
+        void syncWidgetSnapshot(st.data, st.plan);
         void getActiveDatabase()?.flush();
       } else {
         delete document.documentElement.dataset.paused;
       }
     };
     const onPageHide = () => {
+      const st = useApp.getState();
+      void syncWidgetSnapshot(st.data, st.plan);
       void getActiveDatabase()?.flush();
     };
     document.addEventListener("visibilitychange", onVis);
@@ -140,6 +145,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (Capacitor.isNativePlatform()) {
       void CapApp.addListener("appStateChange", ({ isActive }) => {
         if (!isActive) {
+          const st = useApp.getState();
+          void syncWidgetSnapshot(st.data, st.plan);
           void getActiveDatabase()?.flush();
           if (security.hideInSwitcher) setPrivacyCurtain(true);
           if (security.backgroundDelaySec === 0) lockNow();

@@ -8,6 +8,7 @@ import { Button, Checkbox, Chip, IconButton, Page, PageHeader, Segmented } from 
 import { MyPip } from "@/components/Pip";
 import { Bars } from "@/components/Bars";
 import { activityDays, fireConfetti, streak, weekCounts } from "@/lib/stats";
+import { suggestDayPriorities } from "@/lib/smart";
 import { dayKey, uid } from "@/lib/utils";
 import type { PipMood, PlanItem } from "@/lib/types";
 import { say } from "@/copy/pip";
@@ -33,6 +34,10 @@ export function PlanScreen() {
   const days = activityDays(data, plan);
   const st = streak(days);
   const week = weekCounts(data, plan);
+  const suggested = useMemo(
+    () => suggestDayPriorities(data.cards, data.messages, 3).filter((s) => !priorities.some((x) => x.cardId === s.cardId)),
+    [data.cards, data.messages, priorities]
+  );
   const doneP = priorities.filter((x) => x.done || (x.cardId && data.cards.find((c) => c.id === x.cardId)?.doneAt)).length;
   const pipMood: PipMood = p?.wrapped ? "party" : p?.mood ? MOODS.find((m) => m.k === p.mood)!.pip : priorities.length && doneP === priorities.length ? "party" : "happy";
 
@@ -84,6 +89,24 @@ export function PlanScreen() {
             </form>
           </section>
           {dueToday.length > 0 && <section><p className="overline mb-2">Due today</p><div className="flex flex-col gap-2">{dueToday.map((c) => <button key={c.id} onClick={() => addP({ title: c.title, cardId: c.id })} className="min-h-12 rounded-2xl px-4 text-left font-bold c-blush">{c.title || "Untitled"}</button>)}</div></section>}
+          {suggested.length > 0 && (
+            <section>
+              <p className="overline mb-2">Suggested for today</p>
+              <div className="flex flex-col gap-2">
+                {suggested.map((item) => (
+                  <div key={item.id} className="surface flex items-center justify-between gap-2 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-bold">{item.title}</p>
+                      <p className="text-xs text-ink2">Why? {item.reason}</p>
+                    </div>
+                    <Button small variant="soft" arrow={false} onClick={() => addP({ title: item.title, cardId: item.cardId })}>
+                      <Plus size={14} /> Add
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <section><p className="overline mb-2">From your cards</p>
             {candidates.length === 0 ? <p className="text-ink2">No open cards. Add some from chat.</p> : <div className="flex flex-wrap gap-2">{candidates.map((c) => <Chip key={c.id} color={c.color === "none" ? "mint" : c.color} onClick={() => addP({ title: c.title, cardId: c.id })} icon={<Plus size={14} />}>{c.title.slice(0, 28) || "Untitled"}</Chip>)}</div>}</section>
         </div>

@@ -180,10 +180,17 @@ export async function changePasscode(
   oldPasscode: string,
   newPasscode: string,
   newKind: LockKind,
+  onRekey?: (newKeyHex: string) => Promise<void>,
 ): Promise<{ recoveryPhrase: string; config: ProfileSecurityConfig }> {
   const res = await verifyPasscode(profileId, oldPasscode);
   if (!res.ok) {
     throw new Error(res.waitMs > 0 ? `Too many attempts. Wait ${Math.ceil(res.waitMs / 1000)}s.` : "Current passcode is incorrect.");
+  }
+  const existing = await getSecurityConfig(profileId);
+  if (existing.encryptDb) {
+    const freshKey = toHex(randomBytes(32));
+    if (onRekey) await onRekey(freshKey);
+    await setSecureItem(dbSecretKey(profileId), freshKey);
   }
   return setupPasscode(profileId, newPasscode, newKind);
 }

@@ -10,6 +10,7 @@ import {
   type LockKind,
 } from "@/auth/lockManager";
 import { useApp } from "@/lib/store";
+import { getActiveDatabase } from "@/data/database";
 import { Button, Page, PageHeader, Segmented, SettingRow, Sheet, Tile, Toggle } from "@/components/ui";
 import { Pip } from "@/components/Pip";
 
@@ -85,7 +86,9 @@ export function ProfileSecurityScreen() {
     }
     setBusy(true);
     try {
-      const res = await changePasscode(profileId, oldPasscode, passcode, lockKind);
+      const res = await changePasscode(profileId, oldPasscode, passcode, lockKind, async (newKeyHex) => {
+        await getActiveDatabase()?.rekeyNativeDb(newKeyHex);
+      });
       await refreshSecurity();
       setChangeOpen(false);
       setOldPasscode("");

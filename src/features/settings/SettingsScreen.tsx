@@ -27,7 +27,7 @@ import { MyPip } from "@/components/Pip";
 import { UpdaterSheet } from "@/components/UpdaterSheet";
 import { clearVectorCache, messageText } from "@/lib/smart";
 import { download } from "@/lib/utils";
-import { getActiveDatabase } from "@/data/database";
+import { getActiveDatabase, type AutoSnapshot } from "@/data/database";
 import {
   createBackupZip,
   exportZipFile,
@@ -128,6 +128,8 @@ export function SettingsScreen() {
   const [q, setQ] = useState("");
   const [doc, setDoc] = useState<null | "privacy" | "terms" | "faq" | "licenses" | "widgets">(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<AutoSnapshot[]>([]);
   const [exportPass, setExportPass] = useState("");
   const [restoreBytes, setRestoreBytes] = useState<Uint8Array | null>(null);
   const [restoreInfo, setRestoreInfo] = useState<BackupInspection | null>(null);
@@ -520,6 +522,17 @@ export function SettingsScreen() {
         <SettingRow title="Restore from .zip backup" hint="Dry-run preview + automatic rollback snapshot" onClick={() => fileRef.current?.click()}>
           <Upload size={18} />
         </SettingRow>
+        <SettingRow
+          title="Auto-snapshots"
+          hint="Local rollback points created before restores & migrations"
+          onClick={async () => {
+            const db = getActiveDatabase();
+            if (db) setSnapshots(await db.listAutoSnapshots());
+            setSnapshotsOpen(true);
+          }}
+        >
+          <span className="chip">Manage</span>
+        </SettingRow>
         <input
           ref={fileRef}
           type="file"
@@ -563,9 +576,6 @@ export function SettingsScreen() {
         <SettingRow title="Terms" onClick={() => setDoc("terms")}>
           <span className="chip">Read</span>
         </SettingRow>
-        <SettingRow title="Rate Pip" onClick={() => toast("Thank you! Pip is blushing.")}>
-          <span className="chip">★</span>
-        </SettingRow>
         <SettingRow title="Version" hint="Pip 1.0.0 (100% local)" />
         <SettingRow title="Check for updates" hint="Download & install updates inside Pip" onClick={() => setUpdaterOpen(true)}>
           <span className="chip">Check</span>
@@ -575,6 +585,53 @@ export function SettingsScreen() {
 
       <Sheet open={doc === "privacy" || doc === "terms"} onClose={() => setDoc(null)} title={doc === "terms" ? "Terms" : "Privacy policy"}>
         <p className="text-ink2">{doc === "terms" ? DOC.terms : DOC.privacy}</p>
+      </Sheet>
+      <Sheet open={snapshotsOpen} onClose={() => setSnapshotsOpen(false)} title="Auto-snapshots">
+        <div className="flex flex-col gap-3">
+          {snapshots.length === 0 ? (
+            <p className="text-sm text-ink2">No auto-snapshots saved yet. Pip creates one automatically before restores and schema migrations.</p>
+          ) : (
+            snapshots.map((snap) => (
+              <div key={snap.id} className="surface flex items-center justify-between gap-2 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">{snap.reason}</p>
+                  <p className="text-xs text-ink2">{format(new Date(snap.createdAt), "MMM d, h:mm a")}</p>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button
+                    small
+                    variant="soft"
+                    arrow={false}
+                    onClick={async () => {
+                      const db = getActiveDatabase();
+                      if (!db) return;
+                      await db.replaceAll(snap.payload);
+                      await hydrate();
+                      setSnapshotsOpen(false);
+                      toast("Snapshot restored");
+                    }}
+                  >
+                    Restore
+                  </Button>
+                  <Button
+                    small
+                    variant="danger"
+                    arrow={false}
+                    onClick={async () => {
+                      const db = getActiveDatabase();
+                      if (!db) return;
+                      await db.deleteAutoSnapshot(snap.id);
+                      setSnapshots(await db.listAutoSnapshots());
+                      toast("Snapshot deleted");
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </Sheet>
       <Sheet open={doc === "faq"} onClose={() => setDoc(null)} title="FAQ">
         <div className="flex flex-col gap-3">
