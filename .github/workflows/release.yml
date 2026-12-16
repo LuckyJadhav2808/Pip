@@ -25,7 +25,7 @@ jobs:
       - run: npm run build
       - run: npx cap sync android
       - name: Restore or generate consistent debug keystore
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         id: cache-keystore
         with:
           path: android/app/debug.keystore
