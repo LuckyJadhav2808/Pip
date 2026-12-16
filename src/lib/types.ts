@@ -3,19 +3,20 @@ export const COLORS: ColorKey[] = ["none", "butter", "blush", "mint", "sky", "li
 export const PASTELS: Exclude<ColorKey, "none">[] = ["butter", "blush", "mint", "sky", "lilac", "peach", "lime"];
 
 export type ChecklistItem = { id: string; text: string; done: boolean };
+export type FileAttachment = { id: string; name: string; mime: string; size: number; ref: string };
 
 type Stamps = { createdAt: string; updatedAt: string };
 
 export type Message = Stamps & {
   id: string;
-  kind: "text" | "checklist" | "voice";
+  kind: "text" | "checklist";
   body: string;
   color: ColorKey;
   pinned: boolean;
   tags: string[];
   checklist: ChecklistItem[];
   images: string[];
-  voiceDurationSec?: number;
+  files?: FileAttachment[];
   cardId: string | null;
   replyTo: string | null;
   archived: boolean;
@@ -51,6 +52,7 @@ export type Card = Stamps & {
   tags: string[];
   checklist: ChecklistItem[];
   images: string[];
+  files?: FileAttachment[];
   dueAt: string | null;
   doneAt: string | null;
   position: number;

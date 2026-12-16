@@ -16,6 +16,7 @@ import { ReminderSheet } from "./ReminderSheet";
 import { LockScreen } from "./LockScreen";
 import { StickerSprite } from "./StickerSprite";
 import { measureStartupQuality } from "@/lib/quality";
+import { getActiveDatabase } from "@/data/database";
 import { cn } from "@/lib/utils";
 import { say, APP_NAME, TAGLINE } from "@/copy/pip";
 
@@ -81,11 +82,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === "hidden") document.documentElement.dataset.paused = "1";
-      else delete document.documentElement.dataset.paused;
+      if (document.visibilityState === "hidden") {
+        document.documentElement.dataset.paused = "1";
+        void getActiveDatabase()?.flush();
+      } else {
+        delete document.documentElement.dataset.paused;
+      }
+    };
+    const onPageHide = () => {
+      void getActiveDatabase()?.flush();
     };
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", onPageHide);
+    };
   }, []);
 
   // Background lock, privacy curtain & auto-lock inactivity timer
@@ -128,6 +140,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (Capacitor.isNativePlatform()) {
       void CapApp.addListener("appStateChange", ({ isActive }) => {
         if (!isActive) {
+          void getActiveDatabase()?.flush();
           if (security.hideInSwitcher) setPrivacyCurtain(true);
           if (security.backgroundDelaySec === 0) lockNow();
         } else {

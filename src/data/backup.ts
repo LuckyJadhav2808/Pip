@@ -4,6 +4,7 @@ import { Share } from "@capacitor/share";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { aesGcmDecrypt, aesGcmEncrypt, sha256Hex, toBase64 } from "@/auth/crypto";
 import { LocalDatabase, migrateSnapshot, type DatabaseSnapshot } from "./database";
+import { createThumbnailDataUrl, isMediaRef, loadMediaUrl, mediaIdFromRef, saveMediaDataUrl } from "./media";
 import { BackupDataSchema, BackupManifestSchema, type BackupManifest } from "./schemas";
 import { CURRENT_SCHEMA_VERSION } from "./sqliteSchema";
 
@@ -11,11 +12,12 @@ export type BackupInspection = {
   manifest: BackupManifest;
   encrypted: boolean;
   data?: DatabaseSnapshot;
+  mediaEntries?: Record<string, string>;
 };
 
 export async function createBackupZip(
   snapshot: DatabaseSnapshot,
-  options?: { passphrase?: string; profileName?: string },
+  options?: { passphrase?: string; profileName?: string; profileId?: string },
 ): Promise<Uint8Array> {
   const cleanData = BackupDataSchema.parse({
     messages: snapshot.messages,
@@ -31,13 +33,30 @@ export async function createBackupZip(
     settings: snapshot.settings,
   });
 
+  const mediaMap: Record<string, string> = {};
+  if (options?.profileId) {
+    const refs = new Set<string>();
+    for (const m of cleanData.messages) {
+      m.images.forEach((x) => isMediaRef(x) && refs.add(x));
+      m.files.forEach((f) => isMediaRef(f.ref) && refs.add(f.ref));
+    }
+    for (const c of cleanData.cards) {
+      c.images.forEach((x) => isMediaRef(x) && refs.add(x));
+      c.files.forEach((f) => isMediaRef(f.ref) && refs.add(f.ref));
+    }
+    for (const ref of refs) {
+      const dataUrl = await loadMediaUrl(options.profileId, ref);
+      if (dataUrl) mediaMap[mediaIdFromRef(ref)] = dataUrl;
+    }
+  }
+
   const dataBytes = strToU8(JSON.stringify(cleanData, null, 2));
   const checksumSha256 = await sha256Hex(dataBytes);
   const encrypted = Boolean(options?.passphrase && options.passphrase.length > 0);
 
   const manifest: BackupManifest = {
     app: "pip",
-    formatVersion: 1,
+    formatVersion: 2,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     encrypted,
@@ -50,6 +69,7 @@ export async function createBackupZip(
       spaces: cleanData.spaces.length,
       reminders: cleanData.reminders.length,
       tags: cleanData.tags.length,
+      media: Object.keys(mediaMap).length,
     },
   };
 
@@ -60,8 +80,15 @@ export async function createBackupZip(
   if (encrypted && options?.passphrase) {
     const encPayload = await aesGcmEncrypt(dataBytes, options.passphrase);
     files["data.enc"] = strToU8(JSON.stringify(encPayload));
+    if (Object.keys(mediaMap).length > 0) {
+      const encMedia = await aesGcmEncrypt(strToU8(JSON.stringify(mediaMap)), options.passphrase);
+      files["media.enc"] = strToU8(JSON.stringify(encMedia));
+    }
   } else {
     files["data.json"] = dataBytes;
+    for (const [id, dataUrl] of Object.entries(mediaMap)) {
+      files[`media/${id}.txt`] = strToU8(dataUrl);
+    }
   }
 
   return zipSync(files, { level: 6 });
@@ -97,9 +124,19 @@ export async function inspectBackupZip(
         throw new Error("Backup checksum mismatch.");
       }
     }
+    let mediaEntries: Record<string, string> = {};
+    if (entries["media.enc"]) {
+      const mPayload = JSON.parse(strFromU8(entries["media.enc"])) as {
+        saltHex: string;
+        ivBase64: string;
+        cipherBase64: string;
+      };
+      const mPlain = await aesGcmDecrypt(mPayload, passphrase);
+      mediaEntries = JSON.parse(strFromU8(mPlain)) as Record<string, string>;
+    }
     const parsed = BackupDataSchema.parse(JSON.parse(strFromU8(plainBytes)));
     const data = migrateSnapshot({ ...parsed, schemaVersion: manifest.schemaVersion });
-    return { manifest, encrypted: true, data };
+    return { manifest, encrypted: true, data, mediaEntries };
   }
 
   const dataRaw = entries["data.json"];
@@ -110,9 +147,16 @@ export async function inspectBackupZip(
       throw new Error("Backup checksum mismatch.");
     }
   }
+  const mediaEntries: Record<string, string> = {};
+  for (const [k, v] of Object.entries(entries)) {
+    if (k.startsWith("media/") && k.endsWith(".txt")) {
+      const id = k.slice("media/".length, -".txt".length);
+      mediaEntries[id] = strFromU8(v);
+    }
+  }
   const parsed = BackupDataSchema.parse(JSON.parse(strFromU8(dataRaw)));
   const data = migrateSnapshot({ ...parsed, schemaVersion: manifest.schemaVersion });
-  return { manifest, encrypted: false, data };
+  return { manifest, encrypted: false, data, mediaEntries };
 }
 
 /**
@@ -132,6 +176,12 @@ export async function restoreBackupWithRollback(
   await db.saveAutoSnapshot("pre-restore", rollbackSnapshot);
 
   try {
+    if (inspected.mediaEntries) {
+      for (const [id, dataUrl] of Object.entries(inspected.mediaEntries)) {
+        const thumb = dataUrl.startsWith("data:image/") ? await createThumbnailDataUrl(dataUrl, 320) : undefined;
+        await saveMediaDataUrl(db.profileId, dataUrl, thumb, id);
+      }
+    }
     await db.replaceAll(inspected.data);
     return db.getSnapshot();
   } catch (err) {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createEmptySnapshot, LocalDatabase } from "@/data/database";
 import { createBackupZip, inspectBackupZip, restoreBackupWithRollback } from "@/data/backup";
+import { loadMediaUrl, saveMediaDataUrl } from "@/data/media";
 import { uuidv7 } from "@/data/id";
 
 describe("Zip backup & restore", () => {
@@ -50,5 +51,26 @@ describe("Zip backup & restore", () => {
     expect(snapshots[0].reason).toBe("pre-restore");
 
     await expect(restoreBackupWithRollback(db, new Uint8Array([1, 2, 3]))).rejects.toThrow();
+  });
+
+  it("round-trips media:// attachments in zip backups", async () => {
+    const srcProfile = "backup-media-src";
+    const dstProfile = "backup-media-dst";
+    const sample = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const ref = await saveMediaDataUrl(srcProfile, sample);
+
+    const snap = createEmptySnapshot();
+    snap.messages.push({
+      id: uuidv7(), kind: "text", body: "with photo", color: "none", pinned: false,
+      tags: [], checklist: [], images: [ref], files: [], cardId: null, replyTo: null,
+      archived: false, deletedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+
+    const zip = await createBackupZip(snap, { profileId: srcProfile, passphrase: "media-secret" });
+    const dbDst = new LocalDatabase(dstProfile);
+    await dbDst.open();
+    await restoreBackupWithRollback(dbDst, zip, "media-secret");
+    expect(await loadMediaUrl(dstProfile, ref)).toBe(sample);
+    await dbDst.eraseProfileData();
   });
 });

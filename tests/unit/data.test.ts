@@ -6,6 +6,7 @@ import {
   migrateSnapshot,
   purgeExpiredTrash,
 } from "@/data/database";
+import { cleanupOrphanMedia, isMediaRef, loadMediaUrl, saveMediaDataUrl } from "@/data/media";
 import {
   createProfile,
   deleteProfileRecord,
@@ -31,7 +32,7 @@ describe("IDs & fractional ordering", () => {
 });
 
 describe("SQLite schema migrations & trash purge", () => {
-  it("migrates v1 fixture to v3", () => {
+  it("migrates v1 fixture to v4", () => {
     const v1Fixture = {
       schemaVersion: 1,
       messages: [{ id: uuidv7(), body: "hello", createdAt: "2025-01-01T00:00:00Z", updatedAt: "2025-01-01T00:00:00Z" }],
@@ -41,21 +42,46 @@ describe("SQLite schema migrations & trash purge", () => {
       spaces: [{ id: uuidv7(), name: "Desk", template: "desk", position: 1, deletedAt: null, createdAt: "2025-01-01T00:00:00Z", updatedAt: "2025-01-01T00:00:00Z" }],
     };
     const migrated = migrateSnapshot(v1Fixture);
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.messages[0].kind).toBe("text");
+    expect(migrated.messages[0].files).toEqual([]);
     expect(migrated.spaces[0].locked).toBe(false);
     expect(migrated.aiVectors).toEqual({});
   });
 
-  it("migrates v2 fixture to v3", () => {
+  it("migrates v2 fixture to v4", () => {
     const v2Fixture = {
       schemaVersion: 2,
       spaces: [{ id: uuidv7(), name: "Canvas", template: "canvas", position: 1, deletedAt: null, createdAt: "2025-02-01T00:00:00Z", updatedAt: "2025-02-01T00:00:00Z" }],
       aiVectors: { m1: { id: "m1", modelVersion: "v1", textHash: "abc", vector: [1, 0], updatedAt: "2025-02-01T00:00:00Z" } },
     };
     const migrated = migrateSnapshot(v2Fixture);
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.aiVectors?.m1?.textHash).toBe("abc");
+  });
+
+  it("migrates inline base64 images to media:// refs and cleans up orphans", async () => {
+    const pid = "media-mig-test";
+    const db = new LocalDatabase(pid);
+    await db.open();
+    const snap = createEmptySnapshot();
+    const inlinePng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    snap.messages.push({
+      id: uuidv7(), kind: "text", body: "photo", color: "none", pinned: false,
+      tags: [], checklist: [], images: [inlinePng], files: [], cardId: null, replyTo: null,
+      archived: false, deletedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    await db.replaceAll(snap);
+    const ref = db.getSnapshot().messages[0].images[0];
+    expect(isMediaRef(ref)).toBe(true);
+    expect(await loadMediaUrl(pid, ref)).toBe(inlinePng);
+
+    // Add an orphan media entry and clean it up
+    const orphanRef = await saveMediaDataUrl(pid, inlinePng);
+    const removed = await cleanupOrphanMedia(pid, new Set([ref]));
+    expect(removed).toBe(1);
+    expect(await loadMediaUrl(pid, orphanRef)).toBe("");
+    await db.eraseProfileData();
   });
 
   it("purges soft-deleted items older than 30 days", () => {

@@ -164,6 +164,7 @@ export function SettingsScreen() {
       const zip = await createBackupZip(db.getSnapshot(), {
         passphrase: exportPass.trim() || undefined,
         profileName: activeProfile?.name,
+        profileId,
       });
       await exportZipFile(`pip-backup-${format(new Date(), "yyyy-MM-dd")}.zip`, zip);
       toast(exportPass.trim() ? "Encrypted zip backup exported" : "Zip backup exported");

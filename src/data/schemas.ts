@@ -7,16 +7,24 @@ export const ChecklistItemSchema = z.object({
   done: z.boolean(),
 });
 
+export const FileAttachmentSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number(),
+  ref: z.string(),
+});
+
 export const MessageSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum(["text", "checklist", "voice"]).default("text"),
+  kind: z.enum(["text", "checklist"]).default("text"),
   body: z.string(),
   color: ColorKeySchema.default("none"),
   pinned: z.boolean().default(false),
   tags: z.array(z.string()).default([]),
   checklist: z.array(ChecklistItemSchema).default([]),
   images: z.array(z.string()).default([]),
-  voiceDurationSec: z.number().optional(),
+  files: z.array(FileAttachmentSchema).default([]),
   cardId: z.string().nullable().default(null),
   replyTo: z.string().nullable().default(null),
   archived: z.boolean().default(false),
@@ -58,6 +66,7 @@ export const CardSchema = z.object({
   tags: z.array(z.string()).default([]),
   checklist: z.array(ChecklistItemSchema).default([]),
   images: z.array(z.string()).default([]),
+  files: z.array(FileAttachmentSchema).default([]),
   dueAt: z.string().nullable().default(null),
   doneAt: z.string().nullable().default(null),
   position: z.number(),

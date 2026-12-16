@@ -54,11 +54,21 @@ export function cosine(a: number[], b: number[]): number {
   return s;
 }
 
+const MAX_VEC_CACHE = 2000;
 const cache = new Map<string, { text: string; vec: number[] }>();
 export function vecFor(id: string, text: string): number[] {
   const hit = cache.get(id);
-  if (hit && hit.text === text) return hit.vec;
+  if (hit && hit.text === text) {
+    // Refresh LRU order
+    cache.delete(id);
+    cache.set(id, hit);
+    return hit.vec;
+  }
   const vec = embed(text);
+  if (cache.size >= MAX_VEC_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   cache.set(id, { text, vec });
   return vec;
 }

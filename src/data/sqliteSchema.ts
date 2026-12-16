@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export type Migration = {
   version: number;
@@ -186,6 +186,14 @@ export const MIGRATIONS: Migration[] = [
         DELETE FROM cards_fts WHERE id = old.id;
         INSERT INTO cards_fts(id, title, body, tags) VALUES (new.id, new.title, new.body, new.tags);
       END;`,
+    ],
+  },
+  {
+    version: 4,
+    name: "file_attachments",
+    sql: [
+      `ALTER TABLE messages ADD COLUMN files TEXT NOT NULL DEFAULT '[]';`,
+      `ALTER TABLE cards ADD COLUMN files TEXT NOT NULL DEFAULT '[]';`,
     ],
   },
 ];
