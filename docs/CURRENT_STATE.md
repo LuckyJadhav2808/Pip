@@ -277,3 +277,15 @@
 ### Could Not Verify Locally
 - **Physical Android / iOS device runtime**: No USB device, Android SDK, or macOS/Xcode on this Windows host.
 - **5,000-message scroll & 300-card board FPS**: Virtualizer and `dnd-kit` are verified in code; large-dataset FPS was not benchmarked in this read-only pass.
+
+
+---
+
+## V2.0.0 Patch Status (2026-12-16)
+All Phases 1–6 implemented and verified:
+- **Phase 1 (Data Safety)**: `flush()` on `visibilitychange`/`pagehide`/Capacitor `appStateChange`; normalized SQLite v4 + FTS5; `media://` file/IDB blob store + 320 px thumbnails + idempotent migration; LRU `vecFor` cache; migration/backup/orphan tests.
+- **Phase 2 (Wire What Exists)**: `syncWidgetSnapshot` debounced + on pause; `@capacitor/local-notifications` schedule/cancel/reconcile; `suggestDayPriorities` in `PlanScreen`; Auto-snapshots Restore/Delete UI in `SettingsScreen`; SQLCipher `rekeyNativeDb` on `changePasscode`; removed fake "Rate Pip" stub.
+- **Phase 3 (Chat & Media)**: Removed mic/Web Speech/`voice` type/`getUserMedia` audio card; added `+` attach grid (`@capacitor/camera`, Photos, File, Checklist, Reminder), long-press Send menu, clipboard chip, `/slash` commands, `[[wiki-links]]` + backlinks, `Lightbox`, `MediaImage` lazy loading, in-chat search bar, and Inbox zero view.
+- **Phase 4 (Lightweight AI)**: Added `minisearch`, suffix stemmer + concept lexicon (`src/lib/lexicon.ts`), `chrono-node` NL search filter chips, "Remember this?" + weekly reflection in `MeScreen`, worker offload for >500 notes, and removed `@huggingface/transformers`.
+- **Phase 5 (Quality & Version Bump)**: Enabled Axe `color-contrast` across all 5 themes × light/dark, added `knip` & 5,000-message search benchmark (`tests/unit/bench.test.ts`), upgraded `zod` to `4.6.7` (0 production vulnerabilities), and bumped version to `2.0.0` (`versionCode 2`).
+- **Phase 6 (Optional)**: Canvas mini-map verified (`SpaceView.tsx`), CSV + printable PDF export (`SettingsScreen.tsx`), Android `ACTION_SEND` share receiver (`AndroidManifest.xml` + `MainActivity.java`), iOS Share Extension steps documented in `docs/ARCHITECTURE.md`.

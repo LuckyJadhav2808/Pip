@@ -21,3 +21,12 @@ Pip is a 100% local-first client application built with React, TypeScript, Vite,
 5. **On-Device AI (`src/ai/*`, `src/lib/smart.ts`)**:
    - Deterministic on-device embeddings, cosine similarity, `chrono-node` date parsing, and clustering in a Web Worker (`aiWorker.ts`).
    - Zero network requests.
+
+
+## V2 Architecture Updates & iOS Share Extension Notes
+- **Media Store**: `src/data/media.ts` stores full assets and 320 px thumbnails as `media://<id>` references on `@capacitor/filesystem` (native) or `pip_media_v1` IndexedDB (web).
+- **Android Share Receiver**: `AndroidManifest.xml` registers `ACTION_SEND` (`text/plain`), and `MainActivity.java` forwards shared text via `pip-share-text` custom event into `AppShell.tsx`.
+- **iOS Project & Share Extension (requires macOS + Xcode)**:
+  1. Run `npx cap add ios && npx cap sync ios`.
+  2. Open `ios/App/App.xcworkspace` in Xcode, add an App Group (`group.app.pipnotes.local`) to both the main App target and a new **Share Extension** target.
+  3. Configure the Share Extension's `NSExtensionActivationSupportsText` and `NSExtensionActivationSupportsWebURLWithMaxCount`, write shared payloads into the App Group `UserDefaults` / shared container, and read them on `AppDelegate` / `appStateChange` resume.

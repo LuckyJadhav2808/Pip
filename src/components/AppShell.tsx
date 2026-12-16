@@ -187,6 +187,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [navigate]);
 
+  // Android share-intent receiver
+  useEffect(() => {
+    const onShare = (ev: Event) => {
+      const text = (ev as CustomEvent<string>).detail;
+      if (!text?.trim()) return;
+      const st = useApp.getState();
+      st.add("messages", newMessage({ body: text.trim(), color: st.settings.defaultColor }));
+      toast("Shared note saved");
+      navigate("/");
+    };
+    window.addEventListener("pip-share-text", onShare);
+    return () => window.removeEventListener("pip-share-text", onShare);
+  }, [navigate]);
+
   useReminderWatcher(ready);
 
   const content =

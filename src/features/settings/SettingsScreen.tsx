@@ -179,6 +179,21 @@ export function SettingsScreen() {
     }
   };
 
+  const exportCsv = () => {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [
+      ["type", "id", "title_or_body", "tags", "createdAt", "doneAt"].join(","),
+      ...data.messages.filter((m) => !m.deletedAt).map((m) => ["message", m.id, esc(messageText(m)), esc(m.tags.join(" ")), m.createdAt, ""].join(",")),
+      ...data.cards.filter((c) => !c.deletedAt).map((c) => ["card", c.id, esc(`${c.title} ${c.body}`.trim()), esc(c.tags.join(" ")), c.createdAt, c.doneAt ?? ""].join(",")),
+    ];
+    download(`data:text/csv;charset=utf-8,${encodeURIComponent(rows.join("\n"))}`, `pip-notes-${format(new Date(), "yyyy-MM-dd")}.csv`);
+    toast("CSV exported");
+  };
+
+  const exportPdf = () => {
+    window.print();
+  };
+
   const exportMd = () => {
     const md = [
       `# Pip export · ${format(new Date(), "PPP")}`,
@@ -517,6 +532,12 @@ export function SettingsScreen() {
           <Download size={18} />
         </SettingRow>
         <SettingRow title="Export as Markdown" onClick={exportMd}>
+          <FileText size={18} />
+        </SettingRow>
+        <SettingRow title="Export as CSV" onClick={exportCsv}>
+          <FileText size={18} />
+        </SettingRow>
+        <SettingRow title="Print / Save as PDF" onClick={exportPdf}>
           <FileText size={18} />
         </SettingRow>
         <SettingRow title="Restore from .zip backup" hint="Dry-run preview + automatic rollback snapshot" onClick={() => fileRef.current?.click()}>
