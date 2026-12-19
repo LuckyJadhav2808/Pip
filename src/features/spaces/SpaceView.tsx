@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { toPng } from "html-to-image";
 import { toast } from "sonner";
-import { ArrowUpToLine, Download, Grid3x3, Link2, Lock, LockOpen, Maximize, Minus, Palette, Pencil, Plus, RotateCcw, RotateCw, Sparkles, Trash2, ZoomIn, ZoomOut, ExternalLink } from "lucide-react";
-import { useApp } from "@/lib/store";
-import type { ColorKey, SpaceItem } from "@/lib/types";
+import { ArrowUpToLine, Download, Grid3x3, Link2, Lock, LockOpen, Maximize, Minus, MoreHorizontal, Palette, Pencil, Plus, RotateCcw, RotateCw, Sparkles, Trash2, ZoomIn, ZoomOut, ExternalLink } from "lucide-react";
+import { softDelete, useApp } from "@/lib/store";
+import type { ColorKey, Space, SpaceItem } from "@/lib/types";
 import { Button, Chip, ColorPicker, EmptyState, IconButton, PageHeader, Sheet, Skeletons } from "@/components/ui";
 import { Pip } from "@/components/Pip";
-import { cardText, cluster, cosine, vecFor } from "@/lib/smart";
+import { cardText, cluster, cosine, messageText, vecFor } from "@/lib/smart";
+import { SPACE_TEMPLATES } from "./SpacesScreen";
 import { cn, download, nowIso, uid } from "@/lib/utils";
 import type { PipColor, PipMood } from "@/lib/types";
 
@@ -17,6 +18,7 @@ const NOTE_W = 148;
 
 export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
   const params = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const spaceId = propId ?? params.id ?? "";
   const { data, ready, add, update, remove, openCard } = useApp();
   const space = data.spaces.find((s) => s.id === spaceId && !s.deletedAt);
@@ -25,6 +27,8 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
   const [snap, setSnap] = useState(false);
   const [locked, setLocked] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [spaceMenu, setSpaceMenu] = useState(false);
+  const [spaceName, setSpaceName] = useState("");
   const [editText, setEditText] = useState<string | null>(null);
   const [newText, setNewText] = useState("");
   const [newColor, setNewColor] = useState<ColorKey>("butter");
@@ -125,7 +129,41 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
 
 
   const cards = data.cards.filter((c) => !c.deletedAt && !c.archived);
+  const recentMessages = data.messages
+    .filter((m) => !m.deletedAt && !m.archived && !m.replyTo && (m.body.trim() || m.checklist.length > 0))
+    .slice(-20)
+    .reverse();
   const bounds = items.reduce((b, i) => ({ x2: Math.max(b.x2, i.x + NOTE_W), y2: Math.max(b.y2, i.y + 120) }), { x2: 400, y2: 400 });
+
+  const pinRecentNotes = () => {
+    const pool: { text: string; color: ColorKey; cardId: string | null }[] = [
+      ...recentMessages.slice(0, 4).map((m) => ({
+        text: messageText(m).slice(0, 120),
+        color: m.color === "none" ? ("butter" as ColorKey) : m.color,
+        cardId: m.cardId,
+      })),
+      ...cards.slice(0, 4).map((c) => ({
+        text: (c.title || cardText(c)).slice(0, 120),
+        color: c.color === "none" ? ("mint" as ColorKey) : c.color,
+        cardId: c.id,
+      })),
+    ].slice(0, 4);
+    if (pool.length === 0) {
+      setAddOpen(true);
+      return;
+    }
+    pool.forEach((p, idx) => {
+      addItem({
+        text: p.text,
+        color: p.color,
+        cardId: p.cardId,
+        x: 20 + (idx % 2) * 168,
+        y: 28 + Math.floor(idx / 2) * 140,
+        rot: idx % 2 === 0 ? -2 : 2,
+      });
+    });
+    toast(`Pinned ${pool.length} note${pool.length === 1 ? "" : "s"}`);
+  };
 
   const fit = () => {
     const w = frame.current?.clientWidth ?? 360, h = frame.current?.clientHeight ?? 500;
@@ -136,9 +174,10 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
   return (
     <div className="pb-40">
       <div className="px-4">
-        <PageHeader title={space.name} back="/spaces" overline={isCanvas ? "Canvas" : "Space"} right={
+        <PageHeader title={space.name} back="/spaces" overline={isCanvas ? "Canvas" : SPACE_TEMPLATES.find((t) => t.key === space.template)?.label ?? "Space"} right={
           <div className="flex gap-1">
             <IconButton label="Export as image" onClick={exportPng}><Download size={18} /></IconButton>
+            <IconButton label="Space options" onClick={() => { setSpaceName(space.name); setSpaceMenu(true); }}><MoreHorizontal size={18} /></IconButton>
             <IconButton label="Add" solid onClick={() => setAddOpen(true)}><Plus /></IconButton>
           </div>} />
         <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4">
@@ -156,7 +195,7 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
       </div>
 
       <div className="px-4">
-        <div ref={frame} className={cn("relative overflow-hidden rounded-[32px]", `tex-${space.template}`, isCanvas ? "h-[62dvh] touch-none" : "h-[1100px]")} style={{ boxShadow: "var(--shadow)" }}
+        <div ref={frame} className={cn("relative overflow-hidden rounded-[32px]", `tex-${space.template}`, isCanvas ? "h-[62dvh] touch-none" : "min-h-[62dvh]")} style={{ height: isCanvas ? undefined : Math.max(520, bounds.y2 + 160), boxShadow: "var(--shadow)" }}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.bg) return;
             setSel(null); setLinkMode(false);
@@ -174,10 +213,26 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
               </svg>
             )}
             {items.map((it) => (
-              <DragItem key={it.id} item={it} k={isCanvas ? view.k : 1} snap={snap} selected={sel === it.id} locked={locked && isCanvas} onTap={onItemTap} onCommit={(id, x, y) => patch(id, { x, y })} onRaise={(id) => patch(id, { z: maxZ + 1 })} />
+              <DragItem key={it.id} item={it} k={isCanvas ? view.k : 1} snap={snap} selected={sel === it.id} locked={locked && isCanvas} onTap={onItemTap} onEdit={(it2) => { setSel(it2.id); setEditText(it2.text); }} onCommit={(id, x, y) => patch(id, { x, y })} onRaise={(id) => patch(id, { z: maxZ + 1 })} />
             ))}
           </div>
-          {items.length === 0 && <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="rounded-[28px] bg-[var(--paper)]/90 p-5 text-center"><Pip mood="shy" size={72} /><p className="font-extrabold">Tap + to pin something</p></div></div>}
+          {items.length === 0 && (
+            <div className="absolute inset-0 grid place-items-center p-4">
+              <div className="pointer-events-auto flex max-w-[290px] flex-col items-center gap-3 rounded-[28px] bg-[var(--paper)]/95 p-5 text-center shadow-[var(--shadow)]">
+                <Pip mood="shy" size={68} />
+                <div>
+                  <p className="font-extrabold">Pin notes, stickers &amp; cards</p>
+                  <p className="caption mt-0.5">Drag anywhere, double-tap to edit, or tap + to add.</p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button small onClick={() => setAddOpen(true)}>Add sticky</Button>
+                  {(recentMessages.length > 0 || cards.length > 0) && (
+                    <Button small variant="secondary" arrow={false} onClick={pinRecentNotes}>Pin recent</Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           {isCanvas && (
             <>
               <svg className="absolute bottom-2 right-2 rounded-xl bg-[var(--paper)]/90" width="96" height="72" aria-label="Mini-map" role="img">
@@ -231,6 +286,28 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
             <div className="flex gap-2">{(["butter", "blush", "mint", "sky"] as ColorKey[]).map((c) => <button key={c} aria-label={`${c} tape`} className={cn("h-9 w-20 rounded-md", `c-${c}`)} style={{ backgroundImage: "repeating-linear-gradient(45deg, rgba(255,255,255,.45) 0 6px, transparent 6px 12px)" }} onClick={() => { addItem({ kind: "tape", color: c }); setAddOpen(false); }} />)}</div>
           </section>
           <section>
+            <p className="overline mb-2">From Chat</p>
+            <div className="flex flex-col gap-2">
+              {recentMessages.slice(0, 10).map((m) => (
+                <button
+                  key={m.id}
+                  className={cn("min-h-12 rounded-2xl px-3 py-2 text-left font-bold", `c-${m.color === "none" ? "butter" : m.color}`)}
+                  onClick={() => {
+                    addItem({
+                      text: messageText(m).slice(0, 140),
+                      color: m.color === "none" ? "butter" : m.color,
+                      cardId: m.cardId,
+                    });
+                    setAddOpen(false);
+                  }}
+                >
+                  <span className="line-clamp-2">{messageText(m)}</span>
+                </button>
+              ))}
+              {recentMessages.length === 0 && <p className="text-ink2">No chat notes yet.</p>}
+            </div>
+          </section>
+          <section>
             <p className="overline mb-2">From a card</p>
             <div className="flex flex-col gap-2">
               {cards.slice(0, 20).map((c) => <button key={c.id} className={cn("min-h-12 rounded-2xl px-3 text-left font-bold", `c-${c.color}`)} onClick={() => { addItem({ text: c.title || cardText(c).slice(0, 60), color: c.color === "none" ? "butter" : c.color, cardId: c.id }); setAddOpen(false); }}>{c.title || "Untitled"}</button>)}
@@ -246,11 +323,32 @@ export function SpaceView({ spaceId: propId }: { spaceId?: string } = {}) {
       <Sheet open={colorOpen} onClose={() => setColorOpen(false)} title="Color">
         {selected && <ColorPicker allowNone={false} value={selected.color} onChange={(c) => { patch(selected.id, { color: c }); setColorOpen(false); }} />}
       </Sheet>
+      <Sheet open={spaceMenu} onClose={() => setSpaceMenu(false)} title="Space settings">
+        <div className="flex flex-col gap-4">
+          <div className="flex gap-2">
+            <input className="input" value={spaceName} onChange={(e) => setSpaceName(e.target.value)} aria-label="Space name" />
+            <Button small arrow={false} onClick={() => { if (spaceName.trim()) { update("spaces", space.id, { name: spaceName.trim() }); toast("Renamed"); } setSpaceMenu(false); }}>Save</Button>
+          </div>
+          <div>
+            <p className="overline mb-2">Surface</p>
+            <div className="flex flex-wrap gap-2">
+              {SPACE_TEMPLATES.map((t) => (
+                <Chip key={t.key} on={space.template === t.key} onClick={() => { update("spaces", space.id, { template: t.key as Space["template"] }); toast(`Switched to ${t.label}`); }}>
+                  {t.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <Button variant="danger" arrow={false} onClick={() => { softDelete("spaces", space.id); setSpaceMenu(false); navigate("/spaces"); }}>
+            <Trash2 size={16} /> Delete space
+          </Button>
+        </div>
+      </Sheet>
     </div>
   );
 }
 
-function DragItem({ item, k, snap, selected, locked, onTap, onCommit, onRaise }: { item: SpaceItem; k: number; snap: boolean; selected: boolean; locked: boolean; onTap: (id: string) => void; onCommit: (id: string, x: number, y: number) => void; onRaise: (id: string) => void }) {
+function DragItem({ item, k, snap, selected, locked, onTap, onEdit, onCommit, onRaise }: { item: SpaceItem; k: number; snap: boolean; selected: boolean; locked: boolean; onTap: (id: string) => void; onEdit: (item: SpaceItem) => void; onCommit: (id: string, x: number, y: number) => void; onRaise: (id: string) => void }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const start = useRef<{ px: number; py: number; moved: boolean } | null>(null);
   const x = pos?.x ?? item.x, y = pos?.y ?? item.y;
@@ -261,6 +359,7 @@ function DragItem({ item, k, snap, selected, locked, onTap, onCommit, onRaise }:
     <div
       role="button" tabIndex={0} aria-label={`${item.kind} ${item.text.slice(0, 30)}`} aria-pressed={selected}
       onKeyDown={(e) => { if (e.key === "Enter") onTap(item.id); }}
+      onDoubleClick={(e) => { e.stopPropagation(); if (item.kind === "note") onEdit(item); }}
       onPointerDown={(e) => { e.stopPropagation(); if (locked) { onTap(item.id); return; } (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); start.current = { px: e.clientX, py: e.clientY, moved: false }; onTap(item.id); }}
       onPointerMove={(e) => {
         const s = start.current; if (!s) return;

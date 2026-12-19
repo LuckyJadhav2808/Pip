@@ -104,7 +104,33 @@ export function SearchScreen() {
           )}
         </div>
       )}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">{(["all", "messages", "cards", "boards"] as Scope[]).map((s) => <Chip key={s} on={scope === s} onClick={() => setScope(s)}>{s[0].toUpperCase() + s.slice(1)}</Chip>)}</div>
+      <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">{(["all", "messages", "cards", "boards"] as Scope[]).map((s) => <Chip key={s} on={scope === s} onClick={() => setScope(s)}>{s[0].toUpperCase() + s.slice(1)}</Chip>)}</div>
+      <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto" aria-label="Quick filters">
+        {[
+          { label: "Photos", token: "type:photo" },
+          { label: "Lists", token: "type:list" },
+          { label: "This week", token: "this week" },
+          { label: "Last week", token: "last week" },
+        ].map((f) => {
+          const active = q.toLowerCase().includes(f.token);
+          return (
+            <Chip
+              key={f.token}
+              color="mint"
+              on={active}
+              onClick={() =>
+                setQ((prev) =>
+                  active
+                    ? prev.replace(new RegExp(f.token, "gi"), "").replace(/\s+/g, " ").trim()
+                    : `${prev.trim()} ${f.token}`.trim(),
+                )
+              }
+            >
+              {f.label}
+            </Chip>
+          );
+        })}
+      </div>
 
       {!results && (
         <div>

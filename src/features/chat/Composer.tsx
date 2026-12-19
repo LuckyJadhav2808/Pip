@@ -103,15 +103,21 @@ export function Composer({
   };
 
   const smart = settings.smart;
+  const [debouncedText, setDebouncedText] = useState(text);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedText(text), 180);
+    return () => clearTimeout(t);
+  }, [text]);
+
   const tagSuggestion = useMemo(
     () =>
-      smart && settings.smartTags && text.length > 5
+      smart && settings.smartTags && debouncedText.length > 5
         ? suggestTag(
-            text,
-            data.messages.map((m) => ({ id: m.id, text: messageText(m), tags: m.tags })),
+            debouncedText,
+            data.messages.slice(-150).map((m) => ({ id: m.id, text: messageText(m), tags: m.tags })),
           )
         : null,
-    [smart, settings.smartTags, text, data.messages],
+    [smart, settings.smartTags, debouncedText, data.messages],
   );
   const detectedDate = useMemo(
     () => (smart && settings.smartReminders && text.length > 4 ? detectNaturalReminder(text) : null),
@@ -661,6 +667,17 @@ export function Composer({
           >
             <span className="grid h-10 w-10 place-items-center rounded-2xl c-lilac"><Bell size={20} /></span>
             Reminder
+          </button>
+          <button
+            className="surface flex min-h-24 flex-col items-center justify-center gap-2 p-3 font-bold"
+            onClick={() => {
+              setAttachOpen(false);
+              setText("/");
+              setTimeout(() => inputRef.current?.focus(), 60);
+            }}
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-2xl c-peach font-mono text-lg font-black">/</span>
+            Commands
           </button>
         </div>
       </Sheet>

@@ -35,7 +35,16 @@ export function CalendarScreen() {
 
   const DayList = ({ d }: { d: Date }) => {
     const { rs, cs } = forDay(d);
-    if (!rs.length && !cs.length) return <p className="py-2 text-ink2">Nothing planned.</p>;
+    if (!rs.length && !cs.length) {
+      return (
+        <div className="surface flex items-center justify-between gap-3 p-3">
+          <p className="text-ink2">Nothing planned.</p>
+          <Chip color="butter" icon={<Plus size={14} />} onClick={() => { setEditingRem(null); setOpen(true); }}>
+            Add for {format(d, "MMM d")}
+          </Chip>
+        </div>
+      );
+    }
     return (
       <div className="flex flex-col gap-2">
         {rs.map((r) => (
@@ -76,7 +85,7 @@ export function CalendarScreen() {
           {agenda.length === 0 && overdue.length === 0 ? <EmptyState mood="sleepy" title="Clear skies" body="No reminders or due dates in the next 30 days." /> : agenda.map((d) => <section key={d.toISOString()}><h2 className="h2 mb-2">{format(d, "EEE, MMM d")}</h2><DayList d={d} /></section>)}
         </div>
       )}
-      <ReminderSheet open={open} onClose={() => { setOpen(false); setEditingRem(null); }} editingReminder={editingRem} />
+      <ReminderSheet open={open} onClose={() => { setOpen(false); setEditingRem(null); }} editingReminder={editingRem} initialDate={day} />
     </Page>
   );
 }

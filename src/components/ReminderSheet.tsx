@@ -27,10 +27,11 @@ type Props = {
   /** when provided, only picks a time and does not create a reminder */
   onPick?: (date: Date, repeat: Reminder["repeat"]) => void;
   editingReminder?: Reminder | null;
+  initialDate?: Date | null;
   onSaved?: () => void;
 };
 
-export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick, editingReminder, onSaved }: Props) {
+export function ReminderSheet({ open, onClose, title = "", refType, refId, onPick, editingReminder, initialDate, onSaved }: Props) {
   const { add, update, settings } = useApp();
   const [text, setText] = useState(title);
   const [when, setWhen] = useState("");
@@ -50,9 +51,14 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
     setNl("");
     setRepeat("none");
     const [h, m] = settings.defaultReminderTime.split(":").map(Number);
+    if (initialDate) {
+      const candidate = set(initialDate, { hours: h || 9, minutes: m || 0, seconds: 0, milliseconds: 0 });
+      setWhen(toLocalInput(candidate.getTime() > Date.now() ? candidate : addHours(new Date(), 1)));
+      return;
+    }
     const base = detectDate(title)?.date ?? addHours(new Date(), 1);
     setWhen(toLocalInput(title && detectDate(title) ? base : base.getHours() >= 21 ? set(addDays(new Date(), 1), { hours: h, minutes: m }) : base));
-  }, [open, title, settings.defaultReminderTime, editingReminder]);
+  }, [open, title, settings.defaultReminderTime, editingReminder, initialDate]);
 
   const parse = (v: string) => {
     setNl(v);

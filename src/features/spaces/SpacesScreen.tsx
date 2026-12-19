@@ -28,8 +28,19 @@ export function SpacesScreen() {
   }, []);
 
   const create = () => {
-    const s: Space = { id: uid(), name: name.trim() || SPACE_TEMPLATES.find((t) => t.key === tpl)!.label, template: tpl, position: spaces.length + 1, deletedAt: null, createdAt: nowIso(), updatedAt: nowIso() };
+    const now = nowIso();
+    const s: Space = { id: uid(), name: name.trim() || SPACE_TEMPLATES.find((t) => t.key === tpl)!.label, template: tpl, position: spaces.length + 1, deletedAt: null, createdAt: now, updatedAt: now };
     add("spaces", s);
+    if (tpl !== "canvas") {
+      add("spaceItems", {
+        id: uid(), spaceId: s.id, kind: "note", text: "Pin ideas, reminders, or chat notes here", color: "butter",
+        x: 24, y: 28, rot: -2, scale: 1, z: 1, cardId: null, linksTo: [], createdAt: now, updatedAt: now,
+      });
+      add("spaceItems", {
+        id: uid(), spaceId: s.id, kind: "note", text: "Double-tap any sticky to edit • Drag to move", color: "mint",
+        x: 192, y: 56, rot: 2, scale: 1, z: 2, cardId: null, linksTo: [], createdAt: now, updatedAt: now,
+      });
+    }
     setOpen(false); setName("");
     navigate(`/spaces/${s.id}`);
   };

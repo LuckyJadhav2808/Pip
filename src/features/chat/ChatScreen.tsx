@@ -32,6 +32,8 @@ export function ChatScreen() {
   const [threadParent, setThreadParent] = useState<Message | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [tidy, setTidy] = useState(false);
+  const [dateJumpOpen, setDateJumpOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(80);
   const [dismissedNudge, setDismissedNudge] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const endRef = useRef<HTMLDivElement>(null);
@@ -80,6 +82,38 @@ export function ChatScreen() {
   }, [all, filter, remindedIds, chatQuery, settings.smart]);
   const pinned = all.filter((m) => m.pinned);
   const loose = all.filter((m) => !m.cardId && !m.pinned).length;
+  const remindedCount = useMemo(() => all.filter((m) => remindedIds.has(m.id)).length, [all, remindedIds]);
+
+  const { replyCountByParent, msgById, reminderByMsgId, cardById } = useMemo(() => {
+    const replies = new Map<string, number>();
+    const msgs = new Map<string, Message>();
+    for (const m of data.messages) {
+      msgs.set(m.id, m);
+      if (!m.deletedAt && m.replyTo) replies.set(m.replyTo, (replies.get(m.replyTo) ?? 0) + 1);
+    }
+    const rems = new Map<string, (typeof data.reminders)[number]>();
+    for (const r of data.reminders) {
+      if (r.refType === "message" && r.refId && !r.done && !rems.has(r.refId)) rems.set(r.refId, r);
+    }
+    const cards = new Map<string, (typeof data.cards)[number]>();
+    for (const c of data.cards) {
+      if (!c.deletedAt) cards.set(c.id, c);
+    }
+    return { replyCountByParent: replies, msgById: msgs, reminderByMsgId: rems, cardById: cards };
+  }, [data]);
+
+  const hiddenCount = !chatQuery.trim() && list.length > visibleLimit ? list.length - visibleLimit : 0;
+  const visibleList = hiddenCount > 0 ? list.slice(hiddenCount) : list;
+
+  const jumpDays = useMemo(() => {
+    const seen = new Map<string, { id: string; label: string }>();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      const key = m.createdAt.slice(0, 10);
+      if (!seen.has(key)) seen.set(key, { id: m.id, label: `${dayLabel(m.createdAt)} · ${format(new Date(m.createdAt), "MMM d")}` });
+    }
+    return [...seen.values()];
+  }, [list]);
 
   // auto-archive done cards
   useEffect(() => {
@@ -95,8 +129,12 @@ export function ChatScreen() {
   }, [last, filter]);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("m");
-    if (id) setTimeout(() => document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 400);
-  }, []);
+    if (id) {
+      const idx = list.findIndex((m) => m.id === id);
+      if (idx !== -1 && list.length - idx > visibleLimit) setVisibleLimit(list.length - idx + 10);
+      setTimeout(() => document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 400);
+    }
+  }, [list, visibleLimit]);
   useEffect(() => {
     const on = () => setAtBottom(window.innerHeight + window.scrollY >= document.body.scrollHeight - 240);
     window.addEventListener("scroll", on, { passive: true });
@@ -104,9 +142,9 @@ export function ChatScreen() {
     return () => window.removeEventListener("scroll", on);
   }, []);
 
-  const virtualize = list.length > 60;
+  const virtualize = visibleList.length > 60;
   const virtualizer = useWindowVirtualizer({
-    count: virtualize ? list.length : 0,
+    count: virtualize ? visibleList.length : 0,
     estimateSize: () => 88,
     overscan: 10,
   });
@@ -177,7 +215,7 @@ export function ChatScreen() {
         <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter messages">
           {FILTERS.map((f) => (
             <Chip key={f} on={filter === f} onClick={() => setFilter(f)} icon={f === "inbox" ? <Inbox size={13} /> : undefined}>
-              {f === "all" ? "All" : f === "inbox" ? `Inbox${loose ? ` (${loose})` : ""}` : f[0].toUpperCase() + f.slice(1)}
+              {f === "all" ? "All" : f === "inbox" ? `Inbox${loose ? ` (${loose})` : ""}` : f === "reminders" ? `Reminders${remindedCount ? ` (${remindedCount})` : ""}` : f[0].toUpperCase() + f.slice(1)}
             </Chip>
           ))}
           {settings.smart && settings.smartTidy && loose >= 3 && <Chip color="lime" onClick={() => setTidy(true)} icon={<Sparkles size={14} />}>Tidy up</Chip>}
@@ -227,7 +265,14 @@ export function ChatScreen() {
             </div>
           </div>
         )}
-        {list.length === 0 && (
+        {hiddenCount > 0 && (
+          <div className="flex justify-center pb-1">
+            <Chip onClick={() => setVisibleLimit((v) => v + 100)}>
+              Show older ({hiddenCount} more)
+            </Chip>
+          </div>
+        )}
+        {visibleList.length === 0 && (
           filter === "inbox" && !chatQuery ? (
             <EmptyState mood="party" title="Inbox zero!" body="Everything is sorted into cards or archived. Nice work!" />
           ) : (
@@ -237,8 +282,8 @@ export function ChatScreen() {
         {virtualize ? (
           <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
             {virtualizer.getVirtualItems().map((v) => {
-              const m = list[v.index];
-              const showDay = v.index === 0 || !isSameDay(new Date(list[v.index - 1].createdAt), new Date(m.createdAt));
+              const m = visibleList[v.index];
+              const showDay = v.index === 0 || !isSameDay(new Date(visibleList[v.index - 1].createdAt), new Date(m.createdAt));
               return (
                 <div
                   key={m.id}
@@ -254,20 +299,44 @@ export function ChatScreen() {
                   className="pb-2.5"
                 >
                   {showDay && (
-                    <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
+                    <button type="button" onClick={() => setDateJumpOpen(true)} className="overline w-full py-2 text-center hover:underline">
+                      {dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}
+                    </button>
                   )}
-                  <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onThread={setThreadParent} onArchive={(x) => archiveItem("messages", x.id)} />
+                  <Bubble
+                    m={m}
+                    onMenu={setMenu}
+                    onReply={(x) => { setReply(x); setEdit(null); }}
+                    onThread={setThreadParent}
+                    onArchive={(x) => archiveItem("messages", x.id)}
+                    preReplyCount={replyCountByParent.get(m.id) ?? 0}
+                    preReminder={reminderByMsgId.get(m.id) ?? null}
+                    preCard={m.cardId ? (cardById.get(m.cardId) ?? null) : null}
+                    preQuote={m.replyTo ? (msgById.get(m.replyTo) ?? null) : null}
+                  />
                 </div>
               );
             })}
           </div>
         ) : (
-          list.map((m, i) => (
+          visibleList.map((m, i) => (
             <Fragment key={m.id}>
-              {(i === 0 || !isSameDay(new Date(list[i - 1].createdAt), new Date(m.createdAt))) && (
-                <p className="overline py-2 text-center">{dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}</p>
+              {(i === 0 || !isSameDay(new Date(visibleList[i - 1].createdAt), new Date(m.createdAt))) && (
+                <button type="button" onClick={() => setDateJumpOpen(true)} className="overline w-full py-2 text-center hover:underline">
+                  {dayLabel(m.createdAt)} · {format(new Date(m.createdAt), "MMM d")}
+                </button>
               )}
-              <Bubble m={m} onMenu={setMenu} onReply={(x) => { setReply(x); setEdit(null); }} onThread={setThreadParent} onArchive={(x) => archiveItem("messages", x.id)} />
+              <Bubble
+                m={m}
+                onMenu={setMenu}
+                onReply={(x) => { setReply(x); setEdit(null); }}
+                onThread={setThreadParent}
+                onArchive={(x) => archiveItem("messages", x.id)}
+                preReplyCount={replyCountByParent.get(m.id) ?? 0}
+                preReminder={reminderByMsgId.get(m.id) ?? null}
+                preCard={m.cardId ? (cardById.get(m.cardId) ?? null) : null}
+                preQuote={m.replyTo ? (msgById.get(m.replyTo) ?? null) : null}
+              />
             </Fragment>
           ))
         )}
@@ -298,6 +367,31 @@ export function ChatScreen() {
       <ThreadSheet parent={threadParent} onClose={() => setThreadParent(null)} />
       <Drawer open={drawer} onClose={() => setDrawer(false)} />
       <TidySheet open={tidy} onClose={() => setTidy(false)} />
+      {dateJumpOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-4 sm:place-items-center" onClick={() => setDateJumpOpen(false)}>
+          <div className="max-h-[60dvh] w-full max-w-[420px] overflow-y-auto rounded-[28px] bg-[var(--paper)] p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <p className="h2">Jump to day</p>
+              <IconButton label="Close" onClick={() => setDateJumpOpen(false)}><X size={16} /></IconButton>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {jumpDays.map((d) => (
+                <Chip
+                  key={d.id}
+                  onClick={() => {
+                    const idx = list.findIndex((x) => x.id === d.id);
+                    if (idx !== -1 && list.length - idx > visibleLimit) setVisibleLimit(list.length - idx + 10);
+                    setDateJumpOpen(false);
+                    setTimeout(() => document.getElementById(`msg-${d.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 80);
+                  }}
+                >
+                  {d.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,14 +2,14 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { format, addDays, isBefore, endOfDay } from "date-fns";
-import { Flame, Plus, X } from "lucide-react";
+import { Bell, Flame, Plus, X } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { Button, Checkbox, Chip, IconButton, Page, PageHeader, Segmented } from "@/components/ui";
 import { MyPip } from "@/components/Pip";
 import { Bars } from "@/components/Bars";
 import { activityDays, fireConfetti, streak, weekCounts } from "@/lib/stats";
 import { suggestDayPriorities } from "@/lib/smart";
-import { dayKey, uid } from "@/lib/utils";
+import { dayKey, nowIso, uid } from "@/lib/utils";
 import type { PipMood, PlanItem } from "@/lib/types";
 import { say } from "@/copy/pip";
 
@@ -19,7 +19,7 @@ const MOODS: { k: string; label: string; emoji: string; pip: PipMood }[] = [
 ];
 
 export function PlanScreen() {
-  const { data, plan, setPlan, settings, update } = useApp();
+  const { data, plan, setPlan, settings, update, add } = useApp();
   const today = dayKey();
   const p = plan[today];
   const [tab, setTab] = useState<"morning" | "evening">(new Date().getHours() >= 17 ? "evening" : "morning");
@@ -58,8 +58,27 @@ export function PlanScreen() {
     const tomorrow = dayKey(addDays(new Date(), 1));
     const left = priorities.filter((x) => !isDone(x));
     const ex = plan[tomorrow]?.priorities ?? [];
-    setPlan(tomorrow, { priorities: [...ex, ...left.map((x) => ({ ...x, id: uid(), done: false }))].slice(0, 3) });
-    toast(`${left.length} carried to tomorrow`);
+    const room = Math.max(0, 3 - ex.length);
+    const toAdd = left.slice(0, room);
+    const skipped = left.length - toAdd.length;
+    setPlan(tomorrow, { priorities: [...ex, ...toAdd.map((x) => ({ ...x, id: uid(), done: false }))] });
+    toast(skipped > 0 ? `${toAdd.length} carried to tomorrow (${skipped} skipped, limit 3)` : `${toAdd.length} carried to tomorrow`);
+  };
+  const remindTimeBlock = (x: PlanItem) => {
+    if (!x.time) return;
+    const [hh, mm] = x.time.split(":").map(Number);
+    const at = new Date();
+    at.setHours(hh || 9, mm || 0, 0, 0);
+    if (at.getTime() <= Date.now()) {
+      toast.error("Time block is already in the past today");
+      return;
+    }
+    const now = nowIso();
+    add("reminders", {
+      id: uid(), title: x.title, remindAt: at.toISOString(), repeat: "none", done: false,
+      refType: x.cardId ? "card" : null, refId: x.cardId ?? null, createdAt: now, updatedAt: now,
+    });
+    toast(`Reminder set for ${format(at, "h:mm a")}`);
   };
   const summary = `Today you wrote ${data.messages.filter((m) => !m.deletedAt && dayKey(m.createdAt) === today).length} notes, finished ${doneToday.length} card${doneToday.length === 1 ? "" : "s"} and ${doneP}/${priorities.length} priorities.`;
 
@@ -84,6 +103,7 @@ export function PlanScreen() {
                 <Checkbox checked={isDone(x)} label={x.title} onChange={(v) => toggle(x, v)} />
                 <span className={isDone(x) ? "flex-1 font-bold line-through opacity-55" : "flex-1 font-bold"}>{x.title}</span>
                 <input type="time" aria-label={`Time block for ${x.title}`} className="input !min-h-10 !w-28 !px-2 !py-1 text-sm" value={x.time ?? ""} onChange={(e) => setP(priorities.map((y) => (y.id === x.id ? { ...y, time: e.target.value } : y)))} />
+                {x.time && <IconButton label={`Remind at ${x.time}`} onClick={() => remindTimeBlock(x)}><Bell size={15} /></IconButton>}
                 <IconButton label="Remove" onClick={() => setP(priorities.filter((y) => y.id !== x.id))}><X size={16} /></IconButton>
               </div>
             ))}

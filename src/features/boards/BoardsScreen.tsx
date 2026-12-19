@@ -10,7 +10,7 @@ import { say } from "@/copy/pip";
 import { cn } from "@/lib/utils";
 
 export function BoardsScreen() {
-  const { data, settings } = useApp();
+  const { data, settings, update } = useApp();
   const [open, setOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const boards = data.boards.filter((b) => !b.deletedAt && !b.archived).sort((a, b) => a.position - b.position);
@@ -60,7 +60,14 @@ export function BoardsScreen() {
       {archived.length > 0 && (
         <div className="mt-6">
           <button className="link-btn flex items-center gap-2" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived}><Archive size={16} />Archived boards ({archived.length})</button>
-          {showArchived && archived.map((b) => <Link key={b.id} to={`/boards/${b.id}`} className="flex min-h-12 items-center gap-2 font-bold"><span className={`h-3 w-3 rounded-full dot-${b.color}`} />{b.name}</Link>)}
+          {showArchived && archived.map((b) => (
+            <div key={b.id} className="flex min-h-12 items-center justify-between gap-2">
+              <Link to={`/boards/${b.id}`} className="flex flex-1 items-center gap-2 font-bold">
+                <span className={`h-3 w-3 rounded-full dot-${b.color}`} />{b.name}
+              </Link>
+              <button type="button" className="chip c-mint" onClick={() => update("boards", b.id, { archived: false })}>Restore</button>
+            </div>
+          ))}
         </div>
       )}
       <div className="mt-8 flex justify-center opacity-80"><MyPip mood="wink" size={64} /></div>

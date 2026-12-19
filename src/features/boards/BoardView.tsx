@@ -8,6 +8,7 @@ import { appendPosition, boardColumns, moveCardTo, newCard, softDelete, useApp }
 import type { Card, Column } from "@/lib/types";
 import { Button, Checkbox, Chip, ColorPicker, EmptyState, IconButton, PageHeader, ProgressRing, Segmented, Sheet, Skeletons } from "@/components/ui";
 import { MonthGrid } from "@/components/MonthGrid";
+import { MediaImage } from "@/components/MediaImage";
 import { between, cn, dayKey, haptic, uid, nowIso } from "@/lib/utils";
 
 type Mode = "board" | "list" | "calendar";
@@ -99,7 +100,17 @@ export function BoardView({ boardId: propId }: { boardId?: string } = {}) {
       </div>
 
       {mode === "board" && !inbox && (
-        <DndContext sensors={sensors} collisionDetection={closestCorners} autoScroll onDragStart={(e) => { haptic("light"); setDragging(data.cards.find((c) => `card:${c.id}` === e.active.id) ?? null); }} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+        <>
+          {columns.length > 1 && (
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 pb-2">
+              {columns.map((c) => (
+                <Chip key={c.id} color={c.color} onClick={() => document.getElementById(`col-${c.id}`)?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" })}>
+                  {c.name} ({colCards(c.id).length})
+                </Chip>
+              ))}
+            </div>
+          )}
+          <DndContext sensors={sensors} collisionDetection={closestCorners} autoScroll onDragStart={(e) => { haptic("light"); setDragging(data.cards.find((c) => `card:${c.id}` === e.active.id) ?? null); }} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
           <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 pt-2" style={{ scrollPaddingInline: 16 }}>
             {columns.map((col) => (
               <ColumnView key={col.id} col={col} cards={colCards(col.id)} onMenu={() => setColMenu(col)} onAdd={(t) => addCard(col, t)} onMove={setMoving} />
@@ -107,7 +118,8 @@ export function BoardView({ boardId: propId }: { boardId?: string } = {}) {
             <button className="flex min-h-14 w-14 flex-none snap-center items-center justify-center self-start rounded-[28px] c-lilac" onClick={addColumn} aria-label="Add column"><Plus /></button>
           </div>
           <DragOverlay>{dragging && <CardTile card={dragging} overlay onMove={() => {}} />}</DragOverlay>
-        </DndContext>
+          </DndContext>
+        </>
       )}
 
       {(mode === "list" || inbox) && mode !== "calendar" && (
@@ -191,7 +203,7 @@ function ColumnView({ col, cards, onMenu, onAdd, onMove }: { col: Column; cards:
   const [t, setT] = useState("");
   const over = col.wipLimit !== null && cards.length > col.wipLimit;
   return (
-    <section ref={setNodeRef} aria-label={`${col.name}, ${cards.length} cards`} className={cn("flex min-h-[300px] w-[82%] max-w-[340px] flex-none snap-center flex-col gap-2 rounded-[28px] p-3 transition-colors", `s-${col.color}`)} style={{ boxShadow: isOver ? "0 0 0 3px var(--ink)" : "var(--shadow)" }}>
+    <section id={`col-${col.id}`} ref={setNodeRef} aria-label={`${col.name}, ${cards.length} cards`} className={cn("flex min-h-[300px] w-[82%] max-w-[340px] flex-none snap-center flex-col gap-2 rounded-[28px] p-3 transition-colors", `s-${col.color}`)} style={{ boxShadow: isOver ? "0 0 0 3px var(--ink)" : "var(--shadow)" }}>
       <div className="flex items-center gap-2 px-1">
         <span className={`h-3.5 w-3.5 rounded-full dot-${col.color}`} style={{ boxShadow: "0 0 0 1.5px rgba(17,17,17,.25)" }} />
         <h2 className="h2 flex-1 truncate">{col.name}</h2>
@@ -236,7 +248,7 @@ export function CardTile({ card, onMove, overlay, flat }: { card: Card; onMove: 
         <IconButton label="Move to…" className="!h-9 !w-9 !min-w-9 !bg-black/10" onClick={() => onMove(card)}><MoveRight size={16} /></IconButton>
       </div>
       {card.images[0] && (
-        <img src={card.images[0]} alt="" className="mt-2 h-24 w-full rounded-2xl object-cover" draggable={false} />
+        <MediaImage src={card.images[0]} alt="" className="mt-2 h-24 w-full rounded-2xl object-cover" draggable={false} />
       )}
       {(card.tags.length > 0 || card.dueAt || card.checklist.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-1">

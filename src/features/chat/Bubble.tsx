@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { appendPosition, ensureBoardByName, newCard, useApp } from "@/lib/store";
 import { classifyUrl, extractUrls, fetchOptInLinkPreview, type LinkPreview } from "@/lib/links";
 import { ReminderSheet } from "@/components/ReminderSheet";
-import type { Message } from "@/lib/types";
+import type { Card, Message, Reminder } from "@/lib/types";
 import { Checkbox } from "@/components/ui";
 import { Linkify } from "@/components/Markdown";
 import { MediaImage } from "@/components/MediaImage";
@@ -22,11 +22,18 @@ type Props = {
   onThread?: (m: Message) => void;
   onArchive: (m: Message) => void;
   onHighlight?: boolean;
+  preReplyCount?: number;
+  preReminder?: Reminder | null;
+  preCard?: Card | null;
+  preQuote?: Message | null;
 };
 
-export function Bubble({ m, onMenu, onReply, onThread, onArchive }: Props) {
+export function Bubble({ m, onMenu, onReply, onThread, onArchive, preReplyCount, preReminder, preCard, preQuote }: Props) {
   const { data, settings, add, update, selecting, selected, toggleSelected, openCard, profileId } = useApp();
-  const replyCount = useMemo(() => data.messages.filter((x) => !x.deletedAt && x.replyTo === m.id).length, [data.messages, m.id]);
+  const replyCount = useMemo(
+    () => (preReplyCount !== undefined ? preReplyCount : data.messages.filter((x) => !x.deletedAt && x.replyTo === m.id).length),
+    [preReplyCount, data.messages, m.id],
+  );
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [remOpen, setRemOpen] = useState(false);
   const [swipeDir, setSwipeDir] = useState<"left" | "right" | null>(null);
@@ -52,9 +59,9 @@ export function Bubble({ m, onMenu, onReply, onThread, onArchive }: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef({ x: 0, y: 0 });
   const fired = useRef(false);
-  const reminder = data.reminders.find((r) => r.refType === "message" && r.refId === m.id && !r.done);
-  const card = m.cardId ? data.cards.find((c) => c.id === m.cardId && !c.deletedAt) : undefined;
-  const quote = m.replyTo ? data.messages.find((x) => x.id === m.replyTo) : undefined;
+  const reminder = preReminder !== undefined ? preReminder : data.reminders.find((r) => r.refType === "message" && r.refId === m.id && !r.done);
+  const card = preCard !== undefined ? preCard : m.cardId ? data.cards.find((c) => c.id === m.cardId && !c.deletedAt) : undefined;
+  const quote = preQuote !== undefined ? preQuote : m.replyTo ? data.messages.find((x) => x.id === m.replyTo) : undefined;
   const isSel = selected.includes(m.id);
   const tilt = ((m.id.charCodeAt(1) + m.id.charCodeAt(2)) % 5) - 2;
 

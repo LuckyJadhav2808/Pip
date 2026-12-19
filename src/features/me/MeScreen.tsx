@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Award, Crown, HelpCircle, Save, Settings, Sparkles } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -15,6 +16,7 @@ type Sticker = { id: string; name: string; mood: PipMood; color: PipColor; acc: 
 export function MeScreen() {
   const { data, plan, settings, setSetting, openCard } = useApp();
   const navigate = useNavigate();
+  const [activeDay, setActiveDay] = useState<{ key: string; active: boolean } | null>(null);
   const notes = data.messages.filter((m) => !m.deletedAt).length;
   const cards = data.cards.filter((c) => !c.deletedAt).length;
   const doneCards = data.cards.filter((c) => c.doneAt).length;
@@ -82,18 +84,27 @@ export function MeScreen() {
           {heatmap.map((col, wi) => (
             <div key={wi} className="flex flex-col gap-1">
               {col.map((cell) => (
-                <span
+                <button
+                  type="button"
                   key={cell.key}
                   title={cell.key}
+                  aria-label={`${cell.key}: ${cell.active ? "active" : "no activity"}`}
+                  onClick={() => setActiveDay(cell)}
                   className={cn(
                     "h-2.5 w-2.5 rounded-[3px]",
                     cell.active ? "bg-[#3fbf8f]" : "bg-black/10",
+                    activeDay?.key === cell.key && "ring-2 ring-[var(--ink)]",
                   )}
                 />
               ))}
             </div>
           ))}
         </div>
+        {activeDay && (
+          <p className="caption mt-2">
+            {activeDay.key}: {activeDay.active ? "Active day ✓" : "Rest day"}
+          </p>
+        )}
       </section>
 
       <section className="mt-3 rounded-[28px] p-4 s-lilac">

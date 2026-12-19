@@ -320,6 +320,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ),
           )}
         </nav>
+        <FocusBanner />
         <QuickAdd open={quick} onClose={() => setQuick(false)} />
         <CardEditorHost />
         <CoachTour />
@@ -348,6 +349,40 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       </MotionConfig>
     </LazyMotion>
+  );
+}
+
+function FocusBanner() {
+  const { pathname } = useLocation();
+  const [leftMs, setLeftMs] = useState<number | null>(null);
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const raw = localStorage.getItem("pip-focus-run");
+        if (!raw) return setLeftMs(null);
+        const r = JSON.parse(raw) as { end: number };
+        const diff = r.end - Date.now();
+        setLeftMs(diff > 0 ? diff : null);
+      } catch {
+        setLeftMs(null);
+      }
+    };
+    sync();
+    const id = setInterval(sync, 1000);
+    return () => clearInterval(id);
+  }, [pathname]);
+
+  if (!leftMs || pathname === "/focus") return null;
+  const mm = String(Math.floor(leftMs / 60000)).padStart(2, "0");
+  const ss = String(Math.floor((leftMs % 60000) / 1000)).padStart(2, "0");
+  return (
+    <Link
+      to="/focus"
+      className="fixed left-1/2 z-40 -translate-x-1/2 rounded-full bg-[var(--ink)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--cream)] shadow-lg"
+      style={{ top: "calc(var(--safe-t, 0px) + 14px)" }}
+    >
+      ⏱ {mm}:{ss} · Focus
+    </Link>
   );
 }
 
