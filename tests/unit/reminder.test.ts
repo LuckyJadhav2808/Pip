@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseLocalDateTimeInput } from "@/components/ReminderSheet";
-import { detectNaturalReminder } from "@/lib/smart";
+import { detectDate, detectNaturalReminder } from "@/lib/smart";
 
 describe("ReminderSheet local datetime parsing", () => {
   it("parses YYYY-MM-DDTHH:mm as local time rather than UTC", () => {
@@ -30,5 +30,10 @@ describe("ReminderSheet local datetime parsing", () => {
     expect(stretch?.date.getHours()).toBe(16);
     expect(stretch?.date.getDay()).not.toBe(0);
     expect(stretch?.date.getDay()).not.toBe(6);
+  });
+
+  it("ignores past dates when detecting one-off reminder dates", () => {
+    expect(detectDate("meeting yesterday at 5pm")).toBeNull();
+    expect(detectDate("event on Jan 1 2020")).toBeNull();
   });
 });

@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { Capacitor } from "@capacitor/core";
 import { CloudRain, Flame, Volume2, VolumeX, Waves, Wind } from "lucide-react";
 import { useApp } from "@/lib/store";
+import { cancelFocusNotification, ensureNotificationPermission, scheduleFocusNotification } from "@/lib/notifications";
 import { Button, Chip, Page, PageHeader, ProgressRing } from "@/components/ui";
 import { MyPip } from "@/components/Pip";
 import { fireConfetti, activityDays, streak } from "@/lib/stats";
@@ -45,6 +47,7 @@ function startAmbient(kind: Amb): () => void {
 export function FocusScreen() {
   const { data, plan, add, settings } = useApp();
   const [minutes, setMinutes] = useState(25);
+  const [customInput, setCustomInput] = useState("25");
   const [task, setTask] = useState("");
   const [run, setRun] = useState<Run | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -64,12 +67,15 @@ export function FocusScreen() {
     localStorage.removeItem(KEY);
     setRun(null);
     stopAmb.current(); setAmb("off");
+    if (!completed) void cancelFocusNotification();
     const mins = completed ? r.minutes : Math.floor((Date.now() - r.start) / 60000);
     if (mins >= 1 || completed) add("focus", { id: uid(), minutes: Math.max(1, mins), taskTitle: r.task, completed, startedAt: new Date(r.start).toISOString(), createdAt: nowIso(), updatedAt: nowIso() });
     if (completed) {
       toast(say("focusDone", useApp.getState().settings.chatter) || "Session complete", { icon: "🎯" });
       void fireConfetti();
-      if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Pip focus", { body: "Session complete. Take a breather." });
+      if (!Capacitor.isNativePlatform() && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification("Pip focus", { body: "Session complete. Take a breather." });
+      }
     }
   }, [add]);
 
@@ -85,10 +91,15 @@ export function FocusScreen() {
   useEffect(() => () => stopAmb.current(), []);
 
   const start = () => {
-    const r: Run = { start: Date.now(), end: Date.now() + minutes * 60000, minutes, task };
+    const clamped = Math.min(180, Math.max(1, minutes || 25));
+    setMinutes(clamped);
+    setCustomInput(String(clamped));
+    const endMs = Date.now() + clamped * 60000;
+    const r: Run = { start: Date.now(), end: endMs, minutes: clamped, task };
     localStorage.setItem(KEY, JSON.stringify(r));
     setRun(r);
-    if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
+    void scheduleFocusNotification(endMs, task);
+    if (!Capacitor.isNativePlatform()) void ensureNotificationPermission();
   };
   const pickAmb = (k: Amb) => { stopAmb.current(); stopAmb.current = startAmbient(k); setAmb(k); };
 
@@ -120,8 +131,8 @@ export function FocusScreen() {
         ) : (
           <>
             <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Duration">
-              {[15, 25, 50].map((m) => <Chip key={m} on={minutes === m} onClick={() => setMinutes(m)}>{m} min</Chip>)}
-              <label className="chip">Custom<input type="number" min={1} max={180} className="w-14 bg-transparent text-center outline-none" value={minutes} onChange={(e) => setMinutes(Math.min(180, Math.max(1, Number(e.target.value) || 1)))} aria-label="Custom minutes" /></label>
+              {[15, 25, 50].map((m) => <Chip key={m} on={minutes === m} onClick={() => { setMinutes(m); setCustomInput(String(m)); }}>{m} min</Chip>)}
+              <label className="chip">Custom<input type="number" min={1} max={180} className="w-14 bg-transparent text-center outline-none" value={customInput} onChange={(e) => { setCustomInput(e.target.value); const n = parseInt(e.target.value, 10); if (!isNaN(n)) setMinutes(Math.min(180, Math.max(1, n))); }} onBlur={() => { const c = Math.min(180, Math.max(1, parseInt(customInput, 10) || 25)); setMinutes(c); setCustomInput(String(c)); }} aria-label="Custom minutes" /></label>
             </div>
             <input className="input" placeholder="What are you focusing on?" value={task} onChange={(e) => setTask(e.target.value)} aria-label="Focus task" />
             <div className="no-scrollbar flex w-full gap-2 overflow-x-auto">{tasks.map((c) => <Chip key={c.id} onClick={() => setTask(c.title)}>{c.title.slice(0, 24)}</Chip>)}</div>

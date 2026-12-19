@@ -582,13 +582,16 @@ function useReminderWatcher(ready: boolean) {
       }).catch(() => {});
     }
 
+    const openedAt = Date.now();
     const check = () => {
       const { data, settings } = useApp.getState();
       if (!settings.onboarded) return;
       const now = Date.now();
       for (const r of data.reminders) {
+        const at = new Date(r.remindAt).getTime();
         const key = r.id + r.remindAt;
-        if (r.done || fired.current.has(key) || new Date(r.remindAt).getTime() > now) continue;
+        // Never spam past-due reminders when opening the app; only fire live reminders due while open.
+        if (r.done || fired.current.has(key) || isNaN(at) || at > now || at < openedAt - 60_000) continue;
         fired.current.add(key);
         toast(r.title, {
           icon: "🔔",
@@ -597,7 +600,8 @@ function useReminderWatcher(ready: boolean) {
           action: { label: "Done", onClick: () => completeReminder(r.id) },
           cancel: { label: "Snooze 10m", onClick: () => snoozeReminder(r.id, "10m") },
         });
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        // On native platforms, LocalNotifications handles OS alerts directly.
+        if (!Capacitor.isNativePlatform() && typeof Notification !== "undefined" && Notification.permission === "granted") {
           const hh = new Date().getHours() + new Date().getMinutes() / 60;
           const [qs] = settings.quietStart.split(":").map(Number);
           const [qe] = settings.quietEnd.split(":").map(Number);

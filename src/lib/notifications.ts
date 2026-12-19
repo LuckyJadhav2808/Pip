@@ -131,7 +131,7 @@ export async function reconcileNativeReminders(reminders: Reminder[]): Promise<v
     const activeIds = new Set(reminders.filter((r) => !r.done).map((r) => hashIdToInt(r.id)));
     const { notifications: pending } = await LocalNotifications.getPending().catch(() => ({ notifications: [] }));
     const stale = pending
-      .filter((n) => n.id !== QUICK_CAPTURE_ID && n.id !== MORNING_RITUAL_ID && n.id !== EVENING_RITUAL_ID && !activeIds.has(n.id))
+      .filter((n) => n.id !== QUICK_CAPTURE_ID && n.id !== MORNING_RITUAL_ID && n.id !== EVENING_RITUAL_ID && n.id !== FOCUS_TIMER_ID && !activeIds.has(n.id))
       .map((n) => ({ id: n.id }));
     if (stale.length > 0) {
       await LocalNotifications.cancel({ notifications: stale }).catch(() => {});
@@ -149,6 +149,41 @@ export async function reconcileNativeReminders(reminders: Reminder[]): Promise<v
 const QUICK_CAPTURE_ID = 900_001;
 const MORNING_RITUAL_ID = 900_002;
 const EVENING_RITUAL_ID = 900_003;
+const FOCUS_TIMER_ID = 900_004;
+
+export async function scheduleFocusNotification(endMs: number, taskTitle?: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await setupNotificationChannels();
+    await LocalNotifications.cancel({ notifications: [{ id: FOCUS_TIMER_ID }] });
+    if (endMs <= Date.now()) return;
+    const granted = await ensureNotificationPermission();
+    if (!granted) return;
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: FOCUS_TIMER_ID,
+          title: "Pip focus complete",
+          body: taskTitle?.trim() ? `Finished: ${taskTitle.trim()}` : "Session complete. Take a breather.",
+          channelId: CHANNEL_RITUALS,
+          schedule: { at: new Date(endMs), allowWhileIdle: true },
+          extra: { route: "/focus" },
+        },
+      ],
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function cancelFocusNotification(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.cancel({ notifications: [{ id: FOCUS_TIMER_ID }] });
+  } catch {
+    // ignore
+  }
+}
 
 export async function syncQuickCaptureNotification(enabled: boolean): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;

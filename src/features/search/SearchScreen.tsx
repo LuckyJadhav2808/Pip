@@ -117,8 +117,8 @@ export function SearchScreen() {
         <div className="flex flex-col gap-5" onClick={() => remember(q)}>
           {show("messages") && results.messages.length > 0 && (
             <section><h2 className="overline mb-2">Messages</h2><div className="flex flex-col gap-2">
-              {results.messages.map(({ item }) => { const m = data.messages.find((x) => x.id === item.id)!; return (
-                <button key={m.id} className={cn("min-h-12 rounded-2xl px-4 py-2 text-left font-semibold", `c-${m.color}`)} onClick={() => navigate(`/?m=${m.id}`)}>{(m.body || item.text).slice(0, 120)}{m.deletedAt && " (trash)"}</button>); })}
+              {results.messages.map(({ item }) => { const m = data.messages.find((x) => x.id === item.id)!; const targetId = m.replyTo || m.id; return (
+                <button key={m.id} className={cn("min-h-12 rounded-2xl px-4 py-2 text-left font-semibold", `c-${m.color}`)} onClick={() => navigate(m.archived ? "/archive" : `/?m=${targetId}`)}>{(m.body || item.text).slice(0, 120)}{m.archived && " (archived)"}{m.deletedAt && " (trash)"}</button>); })}
             </div></section>
           )}
           {show("cards") && results.cards.length > 0 && (

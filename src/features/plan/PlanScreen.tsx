@@ -39,10 +39,14 @@ export function PlanScreen() {
     [data.cards, data.messages, priorities]
   );
   const doneP = priorities.filter((x) => x.done || (x.cardId && data.cards.find((c) => c.id === x.cardId)?.doneAt)).length;
-  const pipMood: PipMood = p?.wrapped ? "party" : p?.mood ? MOODS.find((m) => m.k === p.mood)!.pip : priorities.length && doneP === priorities.length ? "party" : "happy";
+  const pipMood: PipMood = p?.wrapped ? "party" : p?.mood ? (MOODS.find((m) => m.k === p.mood)?.pip ?? "happy") : priorities.length && doneP === priorities.length ? "party" : "happy";
 
   const setP = (items: PlanItem[]) => setPlan(today, { priorities: items });
-  const addP = (item: Omit<PlanItem, "id">) => { if (priorities.length >= 3) return toast("Three is plenty. Finish one first!"); setP([...priorities, { id: uid(), ...item }]); };
+  const addP = (item: Omit<PlanItem, "id">) => {
+    if (item.cardId && priorities.some((x) => x.cardId === item.cardId)) return toast("Already in today's priorities");
+    if (priorities.length >= 3) return toast("Three is plenty. Finish one first!");
+    setP([...priorities, { id: uid(), ...item }]);
+  };
   const toggle = (x: PlanItem, v: boolean) => {
     if (x.cardId) update("cards", x.cardId, { doneAt: v ? new Date().toISOString() : null });
     setP(priorities.map((y) => (y.id === x.id ? { ...y, done: v } : y)));

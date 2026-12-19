@@ -63,6 +63,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
   const save = () => {
     const date = parseLocalDateTimeInput(when);
     if (isNaN(date.getTime())) return toast.error("Pick a valid date and time");
+    if (date.getTime() <= Date.now()) return toast.error("Pick a future date and time");
     if (onPick) {
       onPick(date, repeat);
       onClose();
@@ -101,9 +102,13 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
     onClose();
   };
 
+  const nowDate = new Date();
+  const eveningToday = set(nowDate, { hours: 18, minutes: 0, seconds: 0, milliseconds: 0 });
+  const eveningNext = eveningToday.getTime() > nowDate.getTime() ? eveningToday : addDays(eveningToday, 1);
+
   const quick: [string, () => Date][] = [
     ["In 1 hour", () => addHours(new Date(), 1)],
-    ["This evening", () => set(new Date(), { hours: 18, minutes: 0, seconds: 0 })],
+    [eveningToday.getTime() > nowDate.getTime() ? "This evening" : "Tomorrow evening", () => eveningNext],
     ["Tomorrow", () => { const [h, m] = settings.defaultReminderTime.split(":").map(Number); return set(addDays(new Date(), 1), { hours: h, minutes: m, seconds: 0 }); }],
     ["Next week", () => addDays(set(new Date(), { hours: 9, minutes: 0, seconds: 0 }), 7)],
   ];
@@ -118,7 +123,7 @@ export function ReminderSheet({ open, onClose, title = "", refType, refId, onPic
         </div>
         <label className="flex flex-col gap-1">
           <span className="overline">Date and time</span>
-          <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
+          <input type="datetime-local" className="input" min={toLocalInput(new Date())} value={when} onChange={(e) => setWhen(e.target.value)} />
         </label>
         <div>
           <p className="overline mb-2">Repeat</p>

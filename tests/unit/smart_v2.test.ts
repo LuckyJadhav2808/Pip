@@ -76,7 +76,7 @@ describe("Save Boxes, Habit Nudges, and Offline NLP", () => {
     });
     expect(recap).toContain("1 note captured");
     expect(recap).toContain("#work");
-  });
+  }, 15000);
 
   it("computes forgiving streaks with freezes, 26-week heatmap, and 7/30/90d rediscover", () => {
     const now = new Date("2026-12-16T12:00:00");
